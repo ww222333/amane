@@ -9,7 +9,7 @@ export function contentTypeLabel(
 ): string | null {
   if (value == null || value === "") return null;
   if ((CONTENT_TYPES as readonly string[]).includes(value)) {
-    return t(`fields.scrape.content_type.options.${value as ContentType}`);
+    return t(`submit.scrape.content_type.options.${value as ContentType}`);
   }
   return value;
 }

@@ -110,7 +110,7 @@ export function TaskDetailPanel({ task, linkKey, actions }: TaskDetailPanelProps
         ) : null}
         {linkKey != null ? <Fact label={t("detail.linkKey")}>{linkKey}</Fact> : null}
         {routeLabel != null ? (
-          <Fact label={t("fields.scrape.content_type.label")}>{routeLabel}</Fact>
+          <Fact label={t("submit.scrape.content_type.label")}>{routeLabel}</Fact>
         ) : null}
         <Fact label={t("detail.priority")}>{task.priority ?? 0}</Fact>
         <Fact label={t("detail.retries")}>{task.retries ?? 0}</Fact>

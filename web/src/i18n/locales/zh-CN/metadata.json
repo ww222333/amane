@@ -227,6 +227,11 @@
     "tagFilms": "影片",
     "tagActors": "演员"
   },
+  "catalog": {
+    "all": "全部",
+    "normal": "影片",
+    "manju": "剧集"
+  },
   "view": {
     "grid": "海报",
     "list": "列表",

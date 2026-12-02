@@ -28,6 +28,7 @@ import { HintedActionIcon } from "@/components/common/hinted-action-icon";
 import { TaskLogView } from "@/components/log/task-log-view";
 import { TaskResultPanel } from "@/components/task/task-result-panel";
 import { formatDuration } from "@/lib/format-duration";
+import { contentTypeLabel, localizePayloadContentType } from "@/lib/task/content-type-label";
 import { statusColor } from "@/lib/task/display";
 import { useProgressStore } from "@/stores/progress";
 
@@ -91,6 +92,14 @@ export function TaskDetailPanel({ task, linkKey, actions }: TaskDetailPanelProps
   const isTerminal = task.status === "done" || task.status === "failed";
   const hasPayload = Object.keys(detail?.payload ?? {}).length > 0;
   const hasResult = detail?.result != null;
+  const payloadContentType =
+    detail?.payload != null &&
+    typeof detail.payload === "object" &&
+    "content_type" in detail.payload &&
+    typeof detail.payload.content_type === "string"
+      ? detail.payload.content_type
+      : null;
+  const routeLabel = contentTypeLabel(payloadContentType, t);
 
   return (
     <Stack gap="sm" p="sm">
@@ -100,6 +109,9 @@ export function TaskDetailPanel({ task, linkKey, actions }: TaskDetailPanelProps
           <Fact label={t("detail.root")}>#{task.root_task_id}</Fact>
         ) : null}
         {linkKey != null ? <Fact label={t("detail.linkKey")}>{linkKey}</Fact> : null}
+        {routeLabel != null ? (
+          <Fact label={t("fields.scrape.content_type.label")}>{routeLabel}</Fact>
+        ) : null}
         <Fact label={t("detail.priority")}>{task.priority ?? 0}</Fact>
         <Fact label={t("detail.retries")}>{task.retries ?? 0}</Fact>
         <Fact label={t("detail.created")}>
@@ -154,7 +166,10 @@ export function TaskDetailPanel({ task, linkKey, actions }: TaskDetailPanelProps
       ) : null}
 
       {hasPayload && detail != null && (
-        <CollapsibleJson title={t("detail.payload")} value={detail.payload} />
+        <CollapsibleJson
+          title={t("detail.payload")}
+          value={localizePayloadContentType(detail.payload, t)}
+        />
       )}
 
       {hasResult && detail != null && (

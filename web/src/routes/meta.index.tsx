@@ -76,7 +76,7 @@ function toEmbeddingKind(value: string): EmbeddingKind | undefined {
 
 export const Route = createFileRoute("/meta/")({
   validateSearch: metaSearchSchema,
-  search: { middlewares: [stripSearchParams({ view: "grid", page: 1 })] },
+  search: { middlewares: [stripSearchParams({ view: "grid", page: 1, catalog: "all" })] },
   component: MetaIndexPage,
 });
 
@@ -214,6 +214,9 @@ function MetaIndexPage() {
     user_tag_id: search.user_tag_id,
   };
 
+  const catalogContentType = search.catalog === "manju" ? ("manju" as const) : undefined;
+  const catalogExclude =
+    search.catalog === "normal" ? ("manju" as const) : undefined;
   const filterParams = {
     library_id: libraryIds.length > 0 ? libraryIds : undefined,
     has_files: hasFiles === null ? undefined : hasFiles,
@@ -222,7 +225,9 @@ function MetaIndexPage() {
     uncensored: filePhase.uncensored === null ? undefined : filePhase.uncensored,
     mosaic: filePhase.mosaic ?? undefined,
     definition: filePhase.definition ?? undefined,
-    content_type: filePhase.content_type ?? undefined,
+    // 粗分「剧集」与高级类型筛选冲突时以粗分为准, 避免同参既包含又排除.
+    content_type: catalogContentType ?? filePhase.content_type ?? undefined,
+    exclude_content_type: catalogExclude,
     ...filters,
     ...(search.saved_query_id != null ? { saved_query_id: search.saved_query_id } : {}),
   };
@@ -423,6 +428,13 @@ function MetaIndexPage() {
         mosaic: value.mosaic ?? undefined,
         definition: value.definition ?? undefined,
         content_type: value.content_type ?? undefined,
+        // 高级类型选 manju 时对齐粗分「剧集」; 在剧集下清掉类型则退回全部.
+        catalog:
+          value.content_type === "manju"
+            ? "manju"
+            : prev.catalog === "manju" && value.content_type == null
+              ? "all"
+              : prev.catalog,
         page: 1,
       }),
     });
@@ -457,22 +469,48 @@ function MetaIndexPage() {
       title={<Title order={2}>{t("common:nav.meta")}</Title>}
       actions={<ListDefaultActions update={{ key: "meta", value: metaListDefaults(search) }} />}
       viewSwitch={
-        <SegmentedControl
-          value={search.view}
-          onChange={(v) =>
-            void navigate({
-              search: (prev) => ({
-                ...prev,
-                view: v === "list" ? "list" : "grid",
-                page: 1,
-              }),
-            })
-          }
-          data={[
-            { value: "grid", label: t("view.grid") },
-            { value: "list", label: t("view.list") },
-          ]}
-        />
+        <Group gap="sm" wrap="nowrap">
+          <SegmentedControl
+            value={search.catalog}
+            onChange={(v) =>
+              void navigate({
+                search: (prev) => ({
+                  ...prev,
+                  catalog: v === "normal" || v === "manju" ? v : "all",
+                  // 粗分切到剧集时对齐高级类型; 离开剧集时清掉冲突的 manju 精筛.
+                  content_type:
+                    v === "manju"
+                      ? "manju"
+                      : prev.content_type === "manju"
+                        ? undefined
+                        : prev.content_type,
+                  page: 1,
+                }),
+              })
+            }
+            data={[
+              { value: "all", label: t("catalog.all") },
+              { value: "normal", label: t("catalog.normal") },
+              { value: "manju", label: t("catalog.manju") },
+            ]}
+          />
+          <SegmentedControl
+            value={search.view}
+            onChange={(v) =>
+              void navigate({
+                search: (prev) => ({
+                  ...prev,
+                  view: v === "list" ? "list" : "grid",
+                  page: 1,
+                }),
+              })
+            }
+            data={[
+              { value: "grid", label: t("view.grid") },
+              { value: "list", label: t("view.list") },
+            ]}
+          />
+        </Group>
       }
       summary={
         <Text size="sm" c="dimmed">

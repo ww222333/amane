@@ -148,6 +148,7 @@ async def list_metadata(
         uncensored=filters.uncensored,
         definition=definition,
         content_type=filters.content_type,
+        exclude_content_type=filters.exclude_content_type,
         id_subquery_sql=id_subquery_sql,
         random_seed=seed,
     )
@@ -190,6 +191,7 @@ async def _semantic_list(
             uncensored=filters.uncensored,
             definition=definition,
             content_type=filters.content_type,
+            exclude_content_type=filters.exclude_content_type,
             id_subquery_sql=id_subquery_sql,
         )
     kind = None if semantic_kind == "all" else EmbeddingKind(semantic_kind)

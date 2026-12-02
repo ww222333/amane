@@ -29,6 +29,7 @@ class MetadataFilters:
     uncensored: bool | None = None
     definition: str | None = None
     content_type: ContentType | None = None
+    exclude_content_type: ContentType | None = None
     saved_query_id: int | None = None
 
     @property
@@ -51,6 +52,7 @@ class MetadataFilters:
                 self.uncensored is not None,
                 self.definition is not None,
                 self.content_type is not None,
+                self.exclude_content_type is not None,
                 self.saved_query_id is not None,
             )
         )
@@ -103,6 +105,9 @@ async def parse_metadata_filters(
         str | None, Query(description="Filter by linked file definition (8K/4K/1440p/1080p/720p/480p; SD/HD aliases)")
     ] = None,
     content_type: Annotated[ContentType | None, Query(description="Filter by number content type")] = None,
+    exclude_content_type: Annotated[
+        ContentType | None, Query(description="Exclude metadata whose content type equals this value")
+    ] = None,
     saved_query_id: Annotated[
         int | None, Query(description="Saved query preset id; AND with other filters via SQL subquery")
     ] = None,
@@ -123,6 +128,7 @@ async def parse_metadata_filters(
         uncensored=uncensored,
         definition=definition,
         content_type=content_type,
+        exclude_content_type=exclude_content_type,
         saved_query_id=saved_query_id,
     )
     _enforce_id_limits(filters)

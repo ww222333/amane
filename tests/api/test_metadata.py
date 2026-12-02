@@ -8,6 +8,7 @@ from PIL import Image
 
 from amane.db.models import MediaFileStatus, Metadata, TaskType
 from amane.enums import ActorGender
+from amane.parsing import ContentType
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -99,6 +100,13 @@ class TestMetadataHttp:
         by_mosaic = await client.get("metadata?mosaic=uncensored")
         assert [item["number"] for item in by_mosaic.json()["items"]] == ["MIDV-002"]
         assert (await client.get("metadata?mosaic=censored")).status_code == 422
+
+        manju = await repo.upsert_metadata(number="MJ-001", content_type=ContentType.MANJU)
+        assert manju.id is not None
+        excluded = await client.get("metadata?exclude_content_type=manju&sort_by=number&order=asc")
+        assert {item["number"] for item in excluded.json()["items"]} == {"HEYZO-1234", "MIDV-002"}
+        only_manju = await client.get("metadata?content_type=manju")
+        assert [item["number"] for item in only_manju.json()["items"]] == ["MJ-001"]
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_list_detail_update_delete(self, client: AsyncClient, repo: Repository):

@@ -93,6 +93,8 @@ export const metaSearchSchema = z.object({
   /** 语义检索的图片来源; 缺省时封面与剧照均参与. */
   kind: z.enum(EMBEDDING_KINDS).optional().catch(undefined),
   view: z.enum(["grid", "list"]).catch("grid").default("grid"),
+  /** 片库粗分: 全部 / 影片(排除 manju) / 剧集(仅 manju); 与高级 content_type 筛选 AND. */
+  catalog: z.enum(["all", "normal", "manju"]).catch("all").default("all"),
   sort_by: z.enum(METADATA_SORT_FIELDS).optional(),
   order: z.enum(SORT_ORDERS).optional(),
   /** 随机排序的种子; 与 sort_by=random 一起出现, 决定这一批的顺序. */

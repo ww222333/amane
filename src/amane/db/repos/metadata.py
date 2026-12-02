@@ -209,6 +209,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
         uncensored: bool | None = None,
         definition: str | None = None,
         content_type: ContentType | None = None,
+        exclude_content_type: ContentType | None = None,
         ids: Sequence[int] | None = None,
         id_subquery_sql: str | None = None,
         updated_before: datetime | None = None,
@@ -274,6 +275,8 @@ class MetadataRepoMixin(RepositoryMixinBase):
             conditions.append(_metadata_linked_file_exists(col(MediaFile.definition) == definition))
         if content_type is not None:
             conditions.append(col(Metadata.content_type) == content_type)
+        if exclude_content_type is not None:
+            conditions.append(col(Metadata.content_type) != exclude_content_type)
         if updated_before is not None:
             conditions.append(col(Metadata.updated_at) < updated_before)
         return conditions
@@ -300,6 +303,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
         uncensored: bool | None = None,
         definition: str | None = None,
         content_type: ContentType | None = None,
+        exclude_content_type: ContentType | None = None,
         ids: Sequence[int] | None = None,
         id_subquery_sql: str | None = None,
         updated_before: datetime | None = None,
@@ -327,6 +331,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
                 uncensored=uncensored,
                 definition=definition,
                 content_type=content_type,
+                exclude_content_type=exclude_content_type,
                 ids=ids,
                 id_subquery_sql=id_subquery_sql,
                 updated_before=updated_before,
@@ -369,6 +374,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
         uncensored: bool | None = None,
         definition: str | None = None,
         content_type: ContentType | None = None,
+        exclude_content_type: ContentType | None = None,
         ids: Sequence[int] | None = None,
         id_subquery_sql: str | None = None,
         updated_before: datetime | None = None,
@@ -393,6 +399,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
                 uncensored=uncensored,
                 definition=definition,
                 content_type=content_type,
+                exclude_content_type=exclude_content_type,
                 ids=ids,
                 id_subquery_sql=id_subquery_sql,
                 updated_before=updated_before,

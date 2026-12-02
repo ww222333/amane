@@ -6870,6 +6870,12 @@ export type ListMetadataData = {
          */
         content_type?: ContentType | null;
         /**
+         * Exclude Content Type
+         *
+         * Exclude metadata whose content type equals this value
+         */
+        exclude_content_type?: ContentType | null;
+        /**
          * Saved Query Id
          *
          * Saved query preset id; AND with other filters via SQL subquery

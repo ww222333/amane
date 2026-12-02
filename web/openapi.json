@@ -1292,6 +1292,24 @@
             "description": "Filter by number content type"
           },
           {
+            "name": "exclude_content_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ContentType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exclude metadata whose content type equals this value",
+              "title": "Exclude Content Type"
+            },
+            "description": "Exclude metadata whose content type equals this value"
+          },
+          {
             "name": "saved_query_id",
             "in": "query",
             "required": false,

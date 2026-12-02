@@ -1070,6 +1070,14 @@ class TestMetadataRepo:
         assert [m.number for m in items] == ["HEYZO-1234"]
         items, total = await repo.list_metadata(mosaic=Mosaic.UNCENSORED)
         assert [m.number for m in items] == ["MIDV-002"]
+        manju = await repo.upsert_metadata(number="MJ-001", content_type=ContentType.MANJU)
+        assert manju.id is not None
+        items, total = await repo.list_metadata(
+            exclude_content_type=ContentType.MANJU, sort_by=MetadataSortField.NUMBER, order=SortOrder.ASC
+        )
+        assert [m.number for m in items] == ["HEYZO-1234", "MIDV-002", "PLAIN-1", "SUB-1"]
+        items, total = await repo.list_metadata(content_type=ContentType.MANJU)
+        assert [m.number for m in items] == ["MJ-001"]
 
         summaries = await repo.summarize_media_by_metadata([sub, marked, uncensored, plain])
         assert summaries[sub.id].file_count == 1

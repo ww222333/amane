@@ -231,6 +231,11 @@
     "tagFilms": "Titles",
     "tagActors": "Actors"
   },
+  "catalog": {
+    "all": "All",
+    "normal": "Movies",
+    "manju": "Series"
+  },
   "view": {
     "grid": "Grid",
     "list": "List",

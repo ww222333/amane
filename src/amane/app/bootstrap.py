@@ -228,6 +228,7 @@ async def start_app(config: ConfigManager | None = None) -> AppSession:
             use_polling=hot.watcher.use_polling,
             media_extensions=hot.watcher.media_extensions,
             debounce_seconds=hot.watcher.debounce_seconds,
+            get_route_patterns=lambda: config.hot.scraping.route_patterns(),
         )
         await watcher_service.start()
     except Exception:

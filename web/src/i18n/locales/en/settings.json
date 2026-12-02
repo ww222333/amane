@@ -609,6 +609,10 @@
           "prefixes": {
             "label": "Custom prefixes",
             "description": "IDs matching these prefixes prefer this type route (e.g. MIDV, ABC-); longer prefixes win"
+          },
+          "patterns": {
+            "label": "Recognition routes",
+            "description": "After built-in rules miss, extract the search ID from the filename with these regexes; capture group 1 wins when present"
           }
         }
       }

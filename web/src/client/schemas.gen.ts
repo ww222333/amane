@@ -1879,11 +1879,19 @@ export const ContentRouteEntrySchema = {
             type: 'array',
             title: '自定义前缀',
             description: '匹配此前缀时优先使用本类型站点列表（如 MIDV、ABC-）；长前缀优先'
+        },
+        patterns: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: '识别路由',
+            description: '内置未命中时用这些正则从文件名提取搜索番号；有捕获组取第一组'
         }
     },
     type: 'object',
     title: 'ContentRouteEntry',
-    description: '单个内容类型的路由: 站点名单 + 可选自定义前缀.'
+    description: '单个内容类型的路由: 站点名单 + 可选自定义前缀与识别正则.'
 } as const;
 
 export const ContentTypeSchema = {
@@ -3332,6 +3340,7 @@ export const HotSettingsSchema = {
                 jpeg_quality: 95,
                 content_routes: {
                     amateur: {
+                        patterns: [],
                         prefixes: [],
                         sites: [
                             'mgstage',
@@ -3341,6 +3350,7 @@ export const HotSettingsSchema = {
                         ]
                     },
                     censored: {
+                        patterns: [],
                         prefixes: [],
                         sites: [
                             'dmm',
@@ -3350,6 +3360,7 @@ export const HotSettingsSchema = {
                         ]
                     },
                     chinese: {
+                        patterns: [],
                         prefixes: [],
                         sites: [
                             'iqqtv',
@@ -3359,6 +3370,7 @@ export const HotSettingsSchema = {
                         ]
                     },
                     fc2: {
+                        patterns: [],
                         prefixes: [],
                         sites: [
                             'javdb',
@@ -3368,6 +3380,7 @@ export const HotSettingsSchema = {
                         ]
                     },
                     hentai: {
+                        patterns: [],
                         prefixes: [],
                         sites: [
                             'getchu',
@@ -3376,6 +3389,7 @@ export const HotSettingsSchema = {
                         ]
                     },
                     manju: {
+                        patterns: [],
                         prefixes: [],
                         sites: [
                             'mdcx.huangguoai',
@@ -3384,6 +3398,7 @@ export const HotSettingsSchema = {
                         ]
                     },
                     uncensored: {
+                        patterns: [],
                         prefixes: [],
                         sites: [
                             'javdb',
@@ -3393,10 +3408,12 @@ export const HotSettingsSchema = {
                         ]
                     },
                     unknown: {
+                        patterns: [],
                         prefixes: [],
                         sites: []
                     },
                     western: {
+                        patterns: [],
                         prefixes: [],
                         sites: [
                             'theporndb',

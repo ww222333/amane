@@ -13,6 +13,7 @@ from amane.parsing import (
     is_amateur,
     is_uncensored,
     match_content_type_prefix,
+    match_route_patterns,
     parse_file_info,
     resolve_content_type,
     split_number,
@@ -589,3 +590,57 @@ class TestContentTypePrefixOverride:
             resolve_content_type("MIDV-123", prefixes_by_type={ContentType.CHINESE: ["ABC"]})
             == ContentType.CENSORED
         )
+
+
+ROUTE_PATTERN_CASES: list[tuple[str, dict[ContentType, list[str]], tuple[str, ContentType] | None]] = [
+    # 捕获组 1
+    ("妹妹的日常.S01E13 - 月月篇-上", {ContentType.MANJU: [r"^(妹妹的日常)"]}, ("妹妹的日常", ContentType.MANJU)),
+    # 无捕获组: 整段匹配
+    ("SHOW-TITLE.extra", {ContentType.MANJU: [r"SHOW-TITLE"]}, ("SHOW-TITLE", ContentType.MANJU)),
+    # 多类型: ContentType 枚举序先命中者胜 (censored 在 manju 前)
+    (
+        "CUSTOM-1",
+        {ContentType.MANJU: [r"^(CUSTOM-\d+)"], ContentType.CENSORED: [r"^(CUSTOM-\d+)"]},
+        ("CUSTOM-1", ContentType.CENSORED),
+    ),
+    # 同类型列表序
+    (
+        "AB-9",
+        {ContentType.MANJU: [r"^(AB-\d+)", r"^(A)"]},
+        ("AB-9", ContentType.MANJU),
+    ),
+    # 未命中
+    ("MIDV-123", {ContentType.MANJU: [r"^(妹妹的日常)"]}, None),
+    # 空
+    ("", {ContentType.MANJU: [r"^(x)"]}, None),
+]
+
+
+@pytest.mark.parametrize(("text", "patterns", "expected"), ROUTE_PATTERN_CASES)
+def test_match_route_patterns(
+    text: str, patterns: dict[ContentType, list[str]], expected: tuple[str, ContentType] | None
+) -> None:
+    assert match_route_patterns(text, patterns) == expected
+
+
+def test_match_route_patterns_skips_invalid_regex() -> None:
+    assert match_route_patterns("x", {ContentType.MANJU: ["(", r"^(x)"]}) == ("x", ContentType.MANJU)
+
+
+def test_parse_file_info_route_patterns_before_fallback() -> None:
+    patterns = {ContentType.MANJU: [r"^(妹妹的日常)"]}
+    path = "/media/妹妹的日常.S01E13 - 月月篇-上.mp4"
+    # 无识别路由: 内置 manju 要求尾标贴末尾, 本文件名回退为整段 stem
+    bare = parse_file_info(path)
+    assert bare.number == "妹妹的日常.S01E13 - 月月篇-上"
+    # 有识别路由: 提取剧名并归 manju
+    routed = parse_file_info(path, route_patterns=patterns)
+    assert routed.number == "妹妹的日常"
+    assert routed.content_type is ContentType.MANJU
+
+
+def test_parse_file_info_builtin_outranks_route_patterns() -> None:
+    patterns = {ContentType.MANJU: [r"^(MIDV-\d+)"]}
+    info = parse_file_info("/media/MIDV-123.mp4", route_patterns=patterns)
+    assert info.number == "MIDV-123"
+    assert info.content_type is ContentType.CENSORED

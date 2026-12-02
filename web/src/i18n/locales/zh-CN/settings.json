@@ -609,6 +609,10 @@
           "prefixes": {
             "label": "自定义前缀",
             "description": "匹配此前缀时优先使用本类型站点列表 (如 MIDV、ABC-); 长前缀优先"
+          },
+          "patterns": {
+            "label": "识别路由",
+            "description": "内置未命中时用这些正则从文件名提取搜索番号; 有捕获组取第一组"
           }
         }
       }

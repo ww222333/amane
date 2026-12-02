@@ -573,7 +573,12 @@ def build_handlers(
     if inventory_store is None:
         inventory_store = InventoryStore()
     handlers: dict[TaskType, TaskHandler[Any, Any]] = {
-        TaskType.REFRESH: RefreshHandler(repo, hot.watcher.media_extensions, inventory_store),
+        TaskType.REFRESH: RefreshHandler(
+            repo,
+            hot.watcher.media_extensions,
+            inventory_store,
+            route_patterns=hot.scraping.route_patterns(),
+        ),
         TaskType.SCRAPE: ScrapeHandler(
             repo,
             factory,

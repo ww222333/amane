@@ -39,6 +39,7 @@ class TestSiteCapabilitySchema:
         assert set(sites["items"]["enum"]) == set(FILM_METADATA_SITES)
         assert sites.get("x-ordered") is True
         assert "prefixes" in entry["properties"]
+        assert "patterns" in entry["properties"]
         assert SiteName.MINNANO not in sites["items"]["enum"]
         assert SiteName.WIKIPEDIA not in sites["items"]["enum"]
         assert SiteName.GFRIENDS not in sites["items"]["enum"]

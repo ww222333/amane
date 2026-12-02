@@ -1051,7 +1051,7 @@ export type ConnectivityStatus = 'ok' | 'failed' | 'skipped';
 /**
  * ContentRouteEntry
  *
- * 单个内容类型的路由: 站点名单 + 可选自定义前缀.
+ * 单个内容类型的路由: 站点名单 + 可选自定义前缀与识别正则.
  */
 export type ContentRouteEntry = {
     sites?: Array<'10musume' | '1pondo' | 'airav' | 'avbase' | 'avsox' | 'c0930' | 'caribbeancom' | 'dahlia' | 'dmm' | 'faleno' | 'fc2' | 'fc2club' | 'fc2ppvdb' | 'freejavbt' | 'getchu' | 'giga' | 'h0930' | 'h4610' | 'heyzo' | 'iqqtv' | 'jav321' | 'javbus' | 'javdb' | 'javlibrary' | 'kin8' | 'mgstage' | 'muramura' | 'official' | 'pacopacomama' | 'prestige' | 'r18dev' | 'theporndb' | 'xcity'>;
@@ -1061,6 +1061,12 @@ export type ContentRouteEntry = {
      * 匹配此前缀时优先使用本类型站点列表（如 MIDV、ABC-）；长前缀优先
      */
     prefixes?: Array<string>;
+    /**
+     * 识别路由
+     *
+     * 内置未命中时用这些正则从文件名提取搜索番号；有捕获组取第一组
+     */
+    patterns?: Array<string>;
 };
 
 /**

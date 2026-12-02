@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
-from collections.abc import Coroutine, Sequence
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -15,7 +15,7 @@ from ..events import EventBus, EventType
 from ..handlers._common import refresh_external_subtitle, register_media_file, scan_library
 from ..handlers.models import ScrapePayload, resolve_library_scrape_content_type
 from ..library import LibraryFileKind, LibraryScan, fail_dir_for_scan
-from ..parsing import parse_file_info
+from ..parsing import ContentType, parse_file_info
 from ..utils.path import is_descendant, path_is_under
 from .clouddrive import CloudDriveChange, CloudDriveRoute, local_for, match_route
 from .watcher import FileWatcher
@@ -66,6 +66,7 @@ class WatcherService:
         debounce_seconds: float = 3.0,
         check_interval: float = _CHECK_INTERVAL,
         observer_timeout: float = 1.0,
+        get_route_patterns: Callable[[], Mapping[ContentType, Sequence[str]]] | None = None,
     ):
         self._repo = repo
         self._event_bus = event_bus
@@ -74,6 +75,7 @@ class WatcherService:
         self._debounce_seconds = debounce_seconds
         self._check_interval = check_interval
         self._observer_timeout = observer_timeout
+        self._get_route_patterns = get_route_patterns
         self._watcher: FileWatcher | None = None
         self._debounce_task: asyncio.Task | None = None
         self._cloud_routes: dict[int, CloudDriveRoute] = {}
@@ -480,7 +482,8 @@ class WatcherService:
         logger.info("file discovered", path=path_str, media_file_id=media.id, library_id=library_id)
 
         try:
-            parsed = parse_file_info(path_str)
+            route_patterns = self._get_route_patterns() if self._get_route_patterns is not None else None
+            parsed = parse_file_info(path_str, route_patterns=route_patterns)
         except Exception:
             logger.debug("cannot parse number", path=path_str)
             parsed = None

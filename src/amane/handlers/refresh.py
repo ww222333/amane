@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -6,7 +6,7 @@ import structlog
 
 from ..db import TaskType
 from ..library import MEDIA_EXTENSIONS, InventoryStore, LibraryHit, LibraryScan, OrphanScan, fail_dir_for_scan, scan_inventory
-from ..parsing import parse_file_info
+from ..parsing import ContentType, parse_file_info
 from ..utils.path import nfc_path
 from ..utils.threads import path_exists, path_is_dir
 from ._common import register_media_file
@@ -30,11 +30,13 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
         repo: Repository,
         media_extensions: Sequence[str] | None = None,
         inventory_store: InventoryStore | None = None,
+        route_patterns: Mapping[ContentType, Sequence[str]] | None = None,
     ):
         super().__init__(payload_t=RefreshPayload, result_t=RefreshResult)
         self._repo = repo
         self._media_extensions = frozenset(media_extensions) if media_extensions else MEDIA_EXTENSIONS
         self._inventory_store = inventory_store
+        self._route_patterns = route_patterns or {}
 
     async def handle(self, payload: RefreshPayload) -> TaskResult[RefreshResult]:
         scan_dir = Path(payload.path)
@@ -139,7 +141,7 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
         followups = []
         seen_numbers: set[str] = set()
         for f in media_files:
-            parsed = parse_file_info(f.path)
+            parsed = parse_file_info(f.path, route_patterns=self._route_patterns)
             assert f.id is not None
             assert parsed.number is not None
             await self._repo.update_media_file(f.id, number=parsed.number)

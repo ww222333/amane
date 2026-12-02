@@ -1,6 +1,7 @@
 import contextlib
 import importlib
 import os
+import re
 import tempfile
 import tomllib
 from copy import copy
@@ -369,7 +370,7 @@ class SiteConfig(BaseModel):
 
 
 class ContentRouteEntry(BaseModel):
-    """单个内容类型的路由: 站点名单 + 可选自定义前缀."""
+    """单个内容类型的路由: 站点名单 + 可选自定义前缀与识别正则."""
 
     sites: list[str] = Field(
         default_factory=list,
@@ -387,12 +388,19 @@ class ContentRouteEntry(BaseModel):
     )
     """匹配此前缀时优先归入本类型 (长前缀优先). 例: MIDV / ABC-."""
 
+    patterns: list[str] = Field(
+        default_factory=list,
+        title="识别路由",
+        description="内置未命中时用这些正则从文件名提取搜索番号；有捕获组取第一组",
+    )
+    """补充内置解析: 未命中已知形态时依序尝试; 命中则番号归属本类型."""
+
     @model_validator(mode="before")
     @classmethod
     def _coerce_legacy_site_list(cls, v: Any) -> Any:
-        """旧配置 `censored = ["javdb", ...]` 升为 {sites, prefixes}."""
+        """旧配置 `censored = ["javdb", ...]` 升为 {sites, prefixes, patterns}."""
         if isinstance(v, list):
-            return {"sites": [_site_value(s) for s in v], "prefixes": []}
+            return {"sites": [_site_value(s) for s in v], "prefixes": [], "patterns": []}
         return v
 
 
@@ -422,7 +430,7 @@ class ScrapingConfig(BaseModel):
         default_factory=_default_content_routes,
         json_schema_extra={"x-frozen-keys": True},
     )
-    """按内容类型配置站点名单与自定义前缀; field_priority 只在站点名单内重排."""
+    """按内容类型配置站点名单、自定义前缀与识别正则; field_priority 只在站点名单内重排."""
 
     field_priority: dict[MetadataField, list[str]] = Field(
         default_factory=dict,
@@ -463,7 +471,11 @@ class ScrapingConfig(BaseModel):
         return _complete_frozen_dict(
             v,
             {
-                ct: {"sites": [str(site) for site in _DEFAULT_CONTENT_ROUTES.get(ct, [])], "prefixes": []}
+                ct: {
+                    "sites": [str(site) for site in _DEFAULT_CONTENT_ROUTES.get(ct, [])],
+                    "prefixes": [],
+                    "patterns": [],
+                }
                 for ct in ContentType
             },
         )
@@ -495,7 +507,11 @@ class ScrapingConfig(BaseModel):
         out: dict[ContentType, ContentRouteEntry] = {}
         for ct, entry in v.items():
             sites = assert_sites_allowed(entry.sites, allowed, field=f"content_routes.{ct}.sites", allow_external=True)
-            out[ct] = ContentRouteEntry(sites=sites, prefixes=_normalize_route_prefixes(entry.prefixes))
+            out[ct] = ContentRouteEntry(
+                sites=sites,
+                prefixes=_normalize_route_prefixes(entry.prefixes),
+                patterns=_normalize_route_patterns(entry.patterns, field=f"content_routes.{ct}.patterns"),
+            )
         return out
 
     @model_validator(mode="before")
@@ -553,18 +569,27 @@ class ScrapingConfig(BaseModel):
         routes = data.get("content_routes")
         if not isinstance(routes, dict):
             routes = {
-                ct: {"sites": [str(s) for s in sites], "prefixes": []} for ct, sites in _DEFAULT_CONTENT_ROUTES.items()
+                ct: {"sites": [str(s) for s in sites], "prefixes": [], "patterns": []}
+                for ct, sites in _DEFAULT_CONTENT_ROUTES.items()
             }
 
         rebuilt: dict[Any, Any] = {}
         for ct, eligible in routes.items():
             if isinstance(eligible, list):
-                sites, prefixes = eligible, []
+                sites, prefixes, patterns = eligible, [], []
             elif isinstance(eligible, dict):
-                sites, prefixes = eligible.get("sites", []), eligible.get("prefixes", [])
+                sites = eligible.get("sites", [])
+                prefixes = eligible.get("prefixes", [])
+                patterns = eligible.get("patterns", [])
             else:
-                sites, prefixes = getattr(eligible, "sites", []), getattr(eligible, "prefixes", [])
-            rebuilt[ct] = {"sites": _reorder_route(list(sites), order), "prefixes": list(prefixes)}
+                sites = getattr(eligible, "sites", [])
+                prefixes = getattr(eligible, "prefixes", [])
+                patterns = getattr(eligible, "patterns", [])
+            rebuilt[ct] = {
+                "sites": _reorder_route(list(sites), order),
+                "prefixes": list(prefixes),
+                "patterns": list(patterns),
+            }
         data["content_routes"] = rebuilt
         return data
 
@@ -574,6 +599,9 @@ class ScrapingConfig(BaseModel):
 
     def route_prefixes(self) -> dict[ContentType, list[str]]:
         return {ct: list(entry.prefixes) for ct, entry in self.content_routes.items() if entry.prefixes}
+
+    def route_patterns(self) -> dict[ContentType, list[str]]:
+        return {ct: list(entry.patterns) for ct, entry in self.content_routes.items() if entry.patterns}
 
 
 def _normalize_route_prefixes(prefixes: list[str]) -> list[str]:
@@ -588,6 +616,25 @@ def _normalize_route_prefixes(prefixes: list[str]) -> list[str]:
         if key in seen:
             continue
         seen.add(key)
+        out.append(text)
+    return out
+
+
+def _normalize_route_patterns(patterns: list[str], *, field: str) -> list[str]:
+    """去空白、去重保序; 每条必须是可编译正则."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for raw in patterns:
+        text = str(raw).strip()
+        if not text:
+            continue
+        if text in seen:
+            continue
+        try:
+            re.compile(text)
+        except re.error as exc:
+            raise ValueError(f"{field} 不是合法正则: {exc}") from exc
+        seen.add(text)
         out.append(text)
     return out
 

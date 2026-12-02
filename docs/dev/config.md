@@ -69,9 +69,11 @@ Worker 替换不取消运行中任务: `_rebuild()` 构建新 worker 后旧 work
 
 ## `scraping` 影片路由 (Hot)
 
-`content_routes` 每项为 `{sites, prefixes}`. `sites` 是该类型的**有序站点链** (资格真值 + 默认字段顺序); 实际请求的站点 ⊆ `sites`, 空 `sites` 则该类型刮削直接失败. 关闭某类型刮削时须将 `sites` 设为空列表; 不允许删除 key. 旧配置若直接写站点列表, 校验升为 `{sites, prefixes: []}`.
+`content_routes` 每项为 `{sites, prefixes, patterns}`. `sites` 是该类型的**有序站点链** (资格真值 + 默认字段顺序); 实际请求的站点 ⊆ `sites`, 空 `sites` 则该类型刮削直接失败. 关闭某类型刮削时须将 `sites` 设为空列表; 不允许删除 key. 旧配置若直接写站点列表, 校验升为 `{sites, prefixes: [], patterns: []}`.
 
 `prefixes` 是该类型的自定义番号前缀. 刮削时若番号命中某类型前缀, 覆盖 payload 的 `content_type` 并采用该类型 `sites` (多命中取最长前缀; 边界规则见 `match_content_type_prefix`).
+
+`patterns` 是该类型的识别路由正则. 路径 / 文件名提取番号时, **补充**内置已知形态: 内置未命中后、路径 stem 回退前依 `ContentType` 枚举序与列表序尝试; 有捕获组取第一组, 否则整段匹配, 命中则番号归属该类型. 非法正则在配置校验阶段拒绝. 与 Feed `number_pattern` 不同: 后者是源级全量覆盖, 本字段不替换内置规则.
 
 `field_priority` 是稀疏字段例外: 只写需要提前尝试的站; 编译时与该类型路由求交后前置, 其余路由站点保序回退. `field_blacklist` 是稀疏字段排除: 只写该字段不采用的站. 二者同时列出同一站时以字段排除为准. 不在该类型路由中的站无效, 也不额外发请求. 取值顺序与空值回退见 [task-system.md](task-system.md).
 

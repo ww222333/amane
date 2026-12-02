@@ -370,6 +370,31 @@ class TestScrapingPriorityMigration:
         assert cfg.content_routes[ContentType.CENSORED].prefixes == ["ABC", "MIDV"]
         assert cfg.route_prefixes()[ContentType.CENSORED] == ["ABC", "MIDV"]
 
+    def test_content_route_patterns_kept_and_deduped(self):
+        cfg = ScrapingConfig.model_validate(
+            {
+                "content_routes": {
+                    "manju": {
+                        "sites": ["javdb"],
+                        "patterns": [r"^(妹妹的日常)", r"^(妹妹的日常)", "  ^(SHOW)  "],
+                    }
+                }
+            }
+        )
+        assert cfg.content_routes[ContentType.MANJU].patterns == [r"^(妹妹的日常)", r"^(SHOW)"]
+        assert cfg.route_patterns()[ContentType.MANJU] == [r"^(妹妹的日常)", r"^(SHOW)"]
+
+    def test_content_route_patterns_invalid_rejected(self):
+        with pytest.raises(ValidationError, match="不是合法正则"):
+            ScrapingConfig.model_validate(
+                {"content_routes": {"manju": {"sites": ["javdb"], "patterns": ["("]}}}
+            )
+
+    def test_content_route_legacy_list_gets_empty_patterns(self):
+        cfg = ScrapingConfig.model_validate({"content_routes": {"censored": ["javdb"]}})
+        assert cfg.content_routes[ContentType.CENSORED].patterns == []
+        assert cfg.route_patterns() == {}
+
 
 class TestFrozenKeyDictCompleteness:
     """x-frozen-keys 全量 dict 缺 key 必须按代码枚举补齐, 未知 key 丢弃."""

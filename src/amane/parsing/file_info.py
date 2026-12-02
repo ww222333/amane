@@ -296,6 +296,7 @@ def parse_file_info(
     text: str | None = None,
     has_external_subtitle: bool = False,
     escape_strings: list[str] | None = None,
+    route_patterns: Mapping[ContentType, Sequence[str]] | None = None,
 ) -> FileInfo:
     """有路径则解析路径, 否则解析 ``text``. 两者至少要有一个.
 
@@ -306,16 +307,18 @@ def parse_file_info(
 
     ``has_external_subtitle`` 是路径之外的输入 (库里记录的同目录字幕命中), 只并进 ``has_subtitle``,
     不参与其它相位.
+    ``route_patterns`` 是内容路由识别正则: 内置未命中后、路径回退前补充提取番号.
     """
     if path is None and text is None:
         raise ValueError("path or text required")
     escape = escape_strings or []
+    patterns = route_patterns or {}
     if path is not None:
         # 路径: 文件名优先识别; 目录可覆盖类型, 分集可回退父目录.
         p = Path(path)
         stem = p.stem
         dirs = _dir_names(p)
-        number, content_type = _identify(stem.strip(), dirs, escape, fallback=True)
+        number, content_type = _identify(stem.strip(), dirs, escape, fallback=True, route_patterns=patterns)
         content_type = _classify_from_path(stem, dirs) or content_type
         basename = stem.upper()
         cd = _detect_cd(basename)
@@ -327,7 +330,7 @@ def parse_file_info(
         # 文本: 只执行番号规则; 未命中则 number 为 None, 相位只依据该字符串.
         assert text is not None
         dirs = ()
-        number, content_type = _identify(text, dirs, escape, fallback=False)
+        number, content_type = _identify(text, dirs, escape, fallback=False, route_patterns=patterns)
         basename = Path(text).stem.upper()
         cd = _detect_cd(basename)
         season, episode = _detect_season_episode(basename)
@@ -518,6 +521,42 @@ def match_content_type_prefix(
             if best is None or len(prefix) > best[0]:
                 best = (len(prefix), content_type)
     return best[1] if best is not None else None
+
+
+def match_route_patterns(
+    text: str,
+    patterns_by_type: Mapping[ContentType, Sequence[str]],
+) -> tuple[str, ContentType] | None:
+    """内容路由识别正则: 按 ``ContentType`` 枚举序、类型内列表序尝试; 先命中者胜.
+
+    有捕获组取 group 1, 否则整段匹配 (与 Feed ``number_pattern`` 同口径). 非法正则跳过.
+    """
+    sample = (text or "").strip()
+    if not sample or not patterns_by_type:
+        return None
+    for content_type in ContentType:
+        patterns = patterns_by_type.get(content_type)
+        if not patterns:
+            continue
+        for raw in patterns:
+            pattern = str(raw).strip()
+            if not pattern:
+                continue
+            try:
+                compiled = re.compile(pattern)
+            except re.error:
+                continue
+            match = compiled.search(sample)
+            if match is None:
+                continue
+            if match.lastindex:
+                group = match.group(1)
+                number = group.strip() if group else ""
+            else:
+                number = match.group(0).strip()
+            if number:
+                return number, content_type
+    return None
 
 
 def resolve_content_type(
@@ -726,8 +765,9 @@ def _identify(
     escape: list[str],
     *,
     fallback: bool,
+    route_patterns: Mapping[ContentType, Sequence[str]] | None = None,
 ) -> tuple[str | None, ContentType]:
-    """文件名 → 父目录 (目录不用过宽拼接) → 漫剧尾标 → 可选的文件名回退."""
+    """文件名 → 父目录 (目录不用过宽拼接) → 漫剧尾标 → 识别路由 → 可选的文件名回退."""
     if found := _match(stem, escape, generic=True):
         return found
     for name in reversed(dirs):
@@ -735,6 +775,8 @@ def _identify(
             return found
     if manju := _try_manju(stem, escape):
         return manju
+    if routed := match_route_patterns(stem, route_patterns or {}):
+        return routed
     if not fallback:
         return None, ContentType.UNKNOWN
     return _fallback(stem, escape)

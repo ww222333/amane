@@ -1,3 +1,4 @@
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal, Self
@@ -183,7 +184,12 @@ class ScrapeRequest(BaseModel):
             raise ValueError("Either 'number' or 'media_id' must be provided")
         return self
 
-    async def resolve(self, repo: Repository) -> ScrapePayload:
+    async def resolve(
+        self,
+        repo: Repository,
+        *,
+        route_patterns: Mapping[ContentType, Sequence[str]] | None = None,
+    ) -> ScrapePayload:
         """media 不存在时抛 HTTPException(404).
 
         请求显式带 content_type 时锁定; 否则有 media 时尊重所属库的 content_type.
@@ -213,7 +219,7 @@ class ScrapeRequest(BaseModel):
                     use_cache=self.use_cache,
                     lock_content_type=locked,
                 )
-            parsed = parse_file_info(media.path)
+            parsed = parse_file_info(media.path, route_patterns=route_patterns)
             assert parsed.number is not None
             if self.content_type is not None:
                 return ScrapePayload(
@@ -245,7 +251,12 @@ class ScrapeRequest(BaseModel):
             use_cache=self.use_cache,
         )
 
-    def build_payload(self, media: MediaFile | None) -> ScrapePayload | None:
+    def build_payload(
+        self,
+        media: MediaFile | None,
+        *,
+        route_patterns: Mapping[ContentType, Sequence[str]] | None = None,
+    ) -> ScrapePayload | None:
         """``media_id`` 非空时用调用方查到的行组装; 该行为 None 时返回 None, 由调用方决定计入 missing 还是 404.
 
         批量路径不查库配置: 显式 content_type 锁定, 否则沿用推断且不锁.
@@ -268,7 +279,7 @@ class ScrapeRequest(BaseModel):
                     media_file_id=self.media_id,
                     use_cache=self.use_cache,
                 )
-            parsed = parse_file_info(media.path)
+            parsed = parse_file_info(media.path, route_patterns=route_patterns)
             assert parsed.number is not None
             if self.content_type is not None:
                 return ScrapePayload(

@@ -1,4 +1,4 @@
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Annotated
 
 import structlog
@@ -10,6 +10,7 @@ from ...db import MediaFile, Repository
 from ...db.models import SortOrder, Task, TaskSortField, TaskStatus, TaskType
 from ...handlers import ActorScrapePayload, ScrapePayload
 from ...observability import TaskLogPage, build_record_zip, read_task_log
+from ...parsing import ContentType
 from ...utils.model import to_resp
 from ..deps import ConfigDep, RepoDep, RuntimeDep
 from ..models import (
@@ -176,8 +177,12 @@ async def get_task_children(
 
 
 @router.post("", status_code=202)
-async def submit_task(req: Annotated[TaskSubmission, Body(...)], repo: RepoDep) -> TaskResponse:
-    task_type, payload = await resolve_submission(req, repo)
+async def submit_task(
+    req: Annotated[TaskSubmission, Body(...)], repo: RepoDep, config: ConfigDep
+) -> TaskResponse:
+    task_type, payload = await resolve_submission(
+        req, repo, route_patterns=config.hot.scraping.route_patterns()
+    )
     task = await repo.create_task(task_type=task_type, payload=payload)
     # mode="json": 该日志经 WS 广播时会被 json 序列化, payload 中的 set/enum 等需转为原生类型.
     logger.info("task submitted", task_id=task.id, task_type=task_type, payload=payload.model_dump(mode="json"))
@@ -239,17 +244,19 @@ async def _resolve_batch_submission(
     repo: Repository,
     files_by_id: dict[int, MediaFile],
     known_actors: set[int],
+    *,
+    route_patterns: Mapping[ContentType, Sequence[str]] | None = None,
 ) -> tuple[TaskType, BaseModel] | None:
     """解析单条提交; 目标实体不存在返回 None (计入 missing), 参数级错误照常抛出."""
     if isinstance(submission, ScrapeSubmission):
         media = files_by_id.get(submission.media_id) if submission.media_id is not None else None
-        payload = submission.build_payload(media)
+        payload = submission.build_payload(media, route_patterns=route_patterns)
         return None if payload is None else (TaskType.SCRAPE, payload)
     if isinstance(submission, ActorScrapeSubmission):
         if submission.actor_id not in known_actors:
             return None
         return TaskType.ACTOR_SCRAPE, ActorScrapePayload(actor_id=submission.actor_id, use_cache=submission.use_cache)
-    return await resolve_submission(submission, repo)
+    return await resolve_submission(submission, repo, route_patterns=route_patterns)
 
 
 def _batch_dedupe_key(entry: tuple[TaskType, BaseModel]) -> tuple[TaskType, str, int | None] | None:
@@ -266,12 +273,15 @@ def _batch_dedupe_key(entry: tuple[TaskType, BaseModel]) -> tuple[TaskType, str,
 
 
 @router.post("/batch/submit", status_code=202)
-async def batch_submit_tasks(req: TaskBatchSubmitRequest, repo: RepoDep) -> TaskBatchSubmitResponse:
+async def batch_submit_tasks(
+    req: TaskBatchSubmitRequest, repo: RepoDep, config: ConfigDep
+) -> TaskBatchSubmitResponse:
     """批量提交任务. 逐项解析同单条提交, 同类型合并为一次入队事务.
 
     ``missing`` 只覆盖目标实体不存在 (404); 路径越界 / 参数互斥等仍是整批中断.
     """
     submissions = req.submissions
+    route_patterns = config.hot.scraping.route_patterns()
     media_ids = {s.media_id for s in submissions if isinstance(s, ScrapeSubmission) and s.media_id is not None}
     files_by_id = (
         {f.id: f for f in await repo.list_media_files(limit=None, ids=sorted(media_ids)) if f.id is not None}
@@ -288,7 +298,9 @@ async def batch_submit_tasks(req: TaskBatchSubmitRequest, repo: RepoDep) -> Task
     skipped = 0
     for submission in submissions:
         try:
-            entry = await _resolve_batch_submission(submission, repo, files_by_id, known_actors)
+            entry = await _resolve_batch_submission(
+                submission, repo, files_by_id, known_actors, route_patterns=route_patterns
+            )
         except HTTPException as exc:
             if exc.status_code != 404:
                 raise

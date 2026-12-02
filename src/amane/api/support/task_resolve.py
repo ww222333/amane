@@ -1,5 +1,6 @@
 """提交请求 → 任务 payload: 库内任务由 library_id 派生 path, REFRESH / SCAN_INVALID 另派生 recursive / patterns."""
 
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, assert_never
 
 from ...db.models import TaskType
@@ -18,6 +19,7 @@ from ...handlers import (
     SemanticIndexPayload,
     UpscalePayload,
 )
+from ...parsing import ContentType
 from ..models import (
     ActorPushSubmission,
     ActorScrapeSubmission,
@@ -55,7 +57,12 @@ ResolvedPayload = (
 )
 
 
-async def resolve_submission(req: TaskSubmission, repo: Repository) -> tuple[TaskType, ResolvedPayload]:
+async def resolve_submission(
+    req: TaskSubmission,
+    repo: Repository,
+    *,
+    route_patterns: Mapping[ContentType, Sequence[str]] | None = None,
+) -> tuple[TaskType, ResolvedPayload]:
     match req:
         case RefreshSubmission():
             await req.resolve(repo)
@@ -69,7 +76,7 @@ async def resolve_submission(req: TaskSubmission, repo: Repository) -> tuple[Tas
             await req.resolve(repo)
             return TaskType.SCAN_INVALID, req
         case ScrapeSubmission():
-            return TaskType.SCRAPE, await req.resolve(repo)
+            return TaskType.SCRAPE, await req.resolve(repo, route_patterns=route_patterns)
         case CleanupSubmission():
             return TaskType.CLEANUP, CleanupPayload(
                 remove_missing_files=req.remove_missing_files,

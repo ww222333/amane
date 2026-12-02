@@ -9,7 +9,7 @@ from enum import StrEnum
 from re import Pattern
 from typing import TYPE_CHECKING, Any
 
-from ..parsing.file_info import SUREN_LABELS
+from ..parsing.file_info import _SUREN_PREFIXES
 from ..utils.dates import normalize_calendar_date
 
 if TYPE_CHECKING:
@@ -194,9 +194,10 @@ def number_variants(number: str) -> tuple[str, ...]:
         variants.append(number[match.end() :])
     else:
         upper = number.upper()
-        for label, digits in SUREN_LABELS.items():
-            if upper.startswith(label):
-                variants.append(f"{digits}{number}")
+        for key, value in _SUREN_PREFIXES.items():
+            if upper.startswith(key.upper()):
+                # value 形如 259LUXU-; 与 file_info 相同: 数字前缀 + 原番号 → 259LUXU-123
+                variants.append(value.replace(key, "") + number)
                 break
     return tuple(dict.fromkeys(variants))
 

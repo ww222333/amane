@@ -18,9 +18,13 @@ _ACTIVE_STATUSES = (TaskStatus.QUEUED, TaskStatus.RUNNING)
 _INSERT_CHUNK_SIZE = 100
 # 互斥键在 payload 里; 同键已有 queued/running 则复用, 不另建行.
 # 其余类型每次新建; 同库串行由 handler 内的锁保证.
+# actor_id: JSON 整数; number: 非空字符串 (入队时规范成大写, 大小写不敏感).
 _EXCLUSIVE_FIELDS: dict[TaskType, str] = {
     TaskType.ACTOR_SCRAPE: "actor_id",
+    TaskType.SCRAPE: "number",
 }
+
+type _ExclusiveValue = int | str
 
 
 def _scope_tasks[T](
@@ -43,8 +47,13 @@ def _payload_dict(payload: dict[str, object] | BaseModel) -> dict[str, object]:
     return payload.model_dump(mode="json") if isinstance(payload, BaseModel) else payload
 
 
-def _exclusive_value(payload: dict[str, object], field: str) -> int | None:
+def _exclusive_value(payload: dict[str, object], field: str) -> _ExclusiveValue | None:
     raw = payload.get(field)
+    if field == "number":
+        if not isinstance(raw, str):
+            return None
+        normalized = raw.strip().upper()
+        return normalized or None
     if isinstance(raw, bool) or not isinstance(raw, int):
         return None
     return raw
@@ -59,23 +68,35 @@ class _PendingTask(NamedTuple):
     root_task_id: int | None = None
 
 
-async def _active_exclusive_ids(session: AsyncSession, task_type: TaskType, field: str) -> dict[int, int]:
+async def _active_exclusive_map(
+    session: AsyncSession, task_type: TaskType, field: str
+) -> dict[_ExclusiveValue, int]:
     """一次查出该类型全部活跃行的互斥键 → 行 id, 供整批判重.
 
-    只认 JSON 整数: ``true`` / ``1.0`` / 字符串与 ``_exclusive_value`` 的口径一致, 都不参与互斥.
+    ``actor_id`` 只认 JSON 整数; ``number`` 只认非空 JSON 文本并规范成大写.
+    ``true`` / ``1.0`` / 空串与 ``_exclusive_value`` 口径一致, 都不参与互斥.
     逐条 payload 各查一次时, 每条都要读出全部活跃行再在 Python 里比较, 后继一多就是平方级.
     """
     path = f"$.{field}"
     extracted = func.json_extract(col(Task.payload), path)
+    json_kind = "text" if field == "number" else "integer"
     stmt = select(extracted, col(Task.id)).where(
         col(Task.type) == task_type,
         col(Task.status).in_(_ACTIVE_STATUSES),
-        func.json_type(col(Task.payload), path) == "integer",
+        func.json_type(col(Task.payload), path) == json_kind,
     )
-    out: dict[int, int] = {}
+    out: dict[_ExclusiveValue, int] = {}
     for value, task_id in (await session.exec(stmt)).all():
         assert task_id is not None
-        out[int(value)] = task_id
+        if field == "number":
+            if not isinstance(value, str):
+                continue
+            key = value.strip().upper()
+            if not key:
+                continue
+            out[key] = task_id
+        else:
+            out[int(value)] = task_id
     return out
 
 
@@ -88,13 +109,13 @@ async def _insert_tasks(session: AsyncSession, pending: Sequence[_PendingTask]) 
     if not pending:
         return []
 
-    active: dict[TaskType, dict[int, int]] = {}
+    active: dict[TaskType, dict[_ExclusiveValue, int]] = {}
     for task_type in dict.fromkeys(row.task_type for row in pending):
         field = _EXCLUSIVE_FIELDS.get(task_type)
         if field is not None:
-            active[task_type] = await _active_exclusive_ids(session, task_type, field)
+            active[task_type] = await _active_exclusive_map(session, task_type, field)
 
-    values: list[int | None] = []
+    values: list[_ExclusiveValue | None] = []
     for row in pending:
         field = _EXCLUSIVE_FIELDS.get(row.task_type)
         values.append(_exclusive_value(row.payload, field) if field is not None else None)
@@ -113,7 +134,7 @@ async def _insert_tasks(session: AsyncSession, pending: Sequence[_PendingTask]) 
 
     slots: list[Task | None] = [None] * len(pending)
     aliases: dict[int, int] = {}
-    first_index: dict[tuple[TaskType, int], int] = {}
+    first_index: dict[tuple[TaskType, _ExclusiveValue], int] = {}
     new_rows: list[_PendingTask] = []
     new_indexes: list[int] = []
     for index, row in enumerate(pending):

@@ -132,16 +132,22 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
             library_id=payload.library_id, status=payload.scrape, limit=None
         )
 
-        # 扇出 SCRAPE; 只描述后继, 由完成事务创建.
+        # 扇出 SCRAPE; 同番号只产一条 (入队互斥键亦为 number); 收尾按番号批量关联兄弟文件.
         followups = []
+        seen_numbers: set[str] = set()
         for f in media_files:
             parsed = parse_file_info(f.path)
             assert f.id is not None
             assert parsed.number is not None
+            await self._repo.update_media_file(f.id, number=parsed.number)
+            number_key = parsed.number.strip().upper()
+            if number_key in seen_numbers:
+                continue
+            seen_numbers.add(number_key)
             content_type, locked = resolve_library_scrape_content_type(library, inferred=parsed.content_type)
             followups.append(
                 FollowupTask(
-                    key=f"scrape:{f.id}",
+                    key=f"scrape:{number_key}",
                     task_type=TaskType.SCRAPE,
                     payload=ScrapePayload(
                         media_file_id=f.id,

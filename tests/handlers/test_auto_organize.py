@@ -77,17 +77,34 @@ def _organize_followups(result: TaskResult[ScrapeResult]) -> list[FollowupTask]:
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_auto_organize_chains_single_file_scope(repo: Repository, tmp_path: Path) -> None:
-    """开关开启时, 为本次刮削的那一个文件描述 ORGANIZE 后继 (范围单文件, priority=-1)."""
+    """开关开启时, 为本次关联到的同库文件描述 ORGANIZE 后继 (priority=-1)."""
     lib_id, media_id = await _library_with_file(repo, tmp_path, auto_organize=True)
     result = await _handler(repo).handle(ScrapePayload(number="MIDV-123", media_file_id=media_id))
 
     assert result.success is True
     organize = _organize_followups(result)
     assert len(organize) == 1
-    assert organize[0].key == f"organize:{media_id}"
+    assert organize[0].key == f"organize:{lib_id}:{media_id}"
     assert organize[0].priority == -1
     assert organize[0].payload["library_id"] == lib_id
     assert organize[0].payload["media_file_ids"] == [media_id]
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_auto_organize_includes_sibling_files(repo: Repository, tmp_path: Path) -> None:
+    """同番号兄弟文件一并进入 ORGANIZE media_file_ids."""
+    lib_id, media_id = await _library_with_file(repo, tmp_path, auto_organize=True)
+    lib = await repo.get_library(lib_id)
+    assert lib is not None
+    sibling = await repo.create_media_file(
+        library_id=lib_id, path=str(Path(lib.path) / "incoming" / "MIDV-123-CD2.mp4"), number="MIDV-123"
+    )
+    assert sibling.id is not None
+
+    result = await _handler(repo).handle(ScrapePayload(number="MIDV-123", media_file_id=media_id))
+    organize = _organize_followups(result)
+    assert len(organize) == 1
+    assert set(organize[0].payload["media_file_ids"]) == {media_id, sibling.id}
 
 
 @pytest.mark.asyncio(loop_scope="function")

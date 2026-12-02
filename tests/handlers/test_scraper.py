@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -21,7 +22,6 @@ from amane.plugins.models import SourceDescriptor
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-    from pathlib import Path
 
     from amane.db.repository import Repository
 
@@ -101,6 +101,36 @@ class TestScrapeHandler:
         metadata = await repo.get_metadata_by_number("MIDV-123")
         assert metadata is not None
         assert metadata.title == "Mock Title"
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_finalizes_sibling_files_same_number(self, repo: Repository, handler):
+        """同番号入队互斥只刮一条; 成功后兄弟分片一并关联 Metadata."""
+        primary = await repo.create_media_file(
+            library_id=1, path="/media/MIDV-123-CD1.mp4", number="MIDV-123"
+        )
+        sibling = await repo.create_media_file(
+            library_id=1, path="/media/MIDV-123-CD2.mp4", number="MIDV-123"
+        )
+        other = await repo.create_media_file(library_id=1, path="/media/SSIS-001.mp4", number="SSIS-001")
+        assert primary.id is not None and sibling.id is not None and other.id is not None
+
+        result = await handler.handle(
+            ScrapePayload(media_file_id=primary.id, number="MIDV-123", content_type=ContentType.CENSORED)
+        )
+        assert result.success is True
+        metadata = await repo.get_metadata_by_number("MIDV-123")
+        assert metadata is not None and metadata.id is not None
+
+        primary_after = await repo.get_media_file(primary.id)
+        sibling_after = await repo.get_media_file(sibling.id)
+        other_after = await repo.get_media_file(other.id)
+        assert primary_after is not None and sibling_after is not None and other_after is not None
+        assert primary_after.status == MediaFileStatus.SCRAPED
+        assert sibling_after.status == MediaFileStatus.SCRAPED
+        assert primary_after.metadata_id == metadata.id
+        assert sibling_after.metadata_id == metadata.id
+        assert other_after.status == MediaFileStatus.PENDING
+        assert other_after.metadata_id is None
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_skips_locked_fields_end_to_end(self, repo: Repository, handler):
@@ -967,7 +997,31 @@ class TestRefreshHandler:
         assert len(scrapes) == 1
         assert scrapes[0].payload["number"] == "MIDV-123"
         assert scrapes[0].payload["use_cache"] == []  # 空集透传 = 全部强制刷新
-        assert scrapes[0].key == f"scrape:{scrapes[0].payload['media_file_id']}"
+        assert scrapes[0].key == "scrape:MIDV-123"
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_scrape_fanout_dedupes_same_number(self, repo: Repository, tmp_path):
+        """同番号多分片只产一条 SCRAPE; 扇出前写回 MediaFile.number."""
+        for name in ("MIDV-123-CD1.mp4", "MIDV-123-CD2.mp4", "SSIS-001.mp4"):
+            await repo.create_media_file(
+                library_id=1, path=str(tmp_path / name), status=MediaFileStatus.PENDING
+            )
+
+        handler = RefreshHandler(repo=repo)
+        result = await handler.handle(
+            RefreshPayload(library_id=1, path=str(tmp_path), scan=set(), scrape={MediaFileStatus.PENDING})
+        )
+
+        assert result.success is True
+        assert result.result is not None
+        assert result.result.scrape == 2
+        scrapes = [f for f in (result.followups or []) if f.task_type == TaskType.SCRAPE]
+        assert {f.key for f in scrapes} == {"scrape:MIDV-123", "scrape:SSIS-001"}
+        files = await repo.list_media_files(library_id=1, limit=None)
+        by_path = {Path(f.path).name: f.number for f in files}
+        assert by_path["MIDV-123-CD1.mp4"] == "MIDV-123"
+        assert by_path["MIDV-123-CD2.mp4"] == "MIDV-123"
+        assert by_path["SSIS-001.mp4"] == "SSIS-001"
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_scrape_fanout_not_capped_by_list_page_size(self, repo: Repository, tmp_path):

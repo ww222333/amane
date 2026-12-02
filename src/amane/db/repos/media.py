@@ -274,3 +274,16 @@ class MediaRepoMixin(RepositoryMixinBase):
             stmt = select(MediaFile).where(MediaFile.metadata_id == metadata_id).order_by(col(MediaFile.id))
             result = await session.exec(stmt)
             return list(result.all())
+
+    async def list_media_files_by_number(self, number: str) -> list[MediaFile]:
+        """按 ``MediaFile.number`` 大小写不敏感匹配, id 升序.
+
+        供同番号刮削收尾批量关联; 未写入 number 的行不会命中.
+        """
+        async with self._session() as session:
+            stmt = (
+                select(MediaFile)
+                .where(col(MediaFile.number).collate("NOCASE") == number)
+                .order_by(col(MediaFile.id).asc())
+            )
+            return list((await session.exec(stmt)).all())

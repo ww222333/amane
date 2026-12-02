@@ -212,12 +212,13 @@ class ScrapeHandler(TaskHandler[ScrapePayload, ScrapeResult]):
                 episode_count=result.metadata.episode_count,
             )
 
-        await finalize_media_file(self._repo, payload.media_file_id, meta.id)
+        # 同番号入队互斥只跑一条; 收尾按番号批量关联, 避免兄弟分片 / 分集落空.
+        linked = await self._finalize_number_files(payload, meta.id)
 
         # 为尚未刮削的演员扇出 ACTOR_SCRAPE.
         actor_followups = await self._actor_scrape_followups(meta.actors)
-        # 库开启自动整理时为本次刮削的文件扇出 ORGANIZE.
-        organize_followups = await self._auto_organize_followups(payload, file)
+        # 库开启自动整理时为本次关联到的同库文件扇出 ORGANIZE.
+        organize_followups = await self._auto_organize_followups(payload, file, linked)
 
         await self.report_progress(progress_total, progress_total, "done")
 
@@ -254,12 +255,28 @@ class ScrapeHandler(TaskHandler[ScrapePayload, ScrapeResult]):
             outcomes=outcomes,
         )
 
-    async def _auto_organize_followups(self, payload: ScrapePayload, file: MediaFile | None) -> list[FollowupTask]:
-        """库开启自动整理时为本次刮削的那一个文件描述 ORGANIZE 后继.
+    async def _finalize_number_files(self, payload: ScrapePayload, metadata_id: int) -> list[MediaFile]:
+        """把同番号 MediaFile 全部关联到本次 Metadata; 返回已关联行 (id 升序).
 
-        范围只有该文件, 且后继只在父成功后创建, 因此整理必然发生在它刮削完成之后.
-        按番号刮削没有可落盘的 `MediaFile` (库因此未知), 不在此列; `media_file_id` 非空但读不到
-        文件或库说明索引与任务不一致, 记 debug 后不链.
+        先写回 payload 指向文件的 number, 再按大小写不敏感番号查出兄弟行.
+        纯 by-number 且库内尚无该番号文件时返回空列表.
+        """
+        if payload.media_file_id is not None:
+            await self._repo.update_media_file(payload.media_file_id, number=payload.number)
+        linked = await self._repo.list_media_files_by_number(payload.number)
+        for media in linked:
+            assert media.id is not None
+            await finalize_media_file(self._repo, media.id, metadata_id)
+        return linked
+
+    async def _auto_organize_followups(
+        self, payload: ScrapePayload, file: MediaFile | None, linked: Sequence[MediaFile]
+    ) -> list[FollowupTask]:
+        """库开启自动整理时为本次关联到的同库文件描述 ORGANIZE 后继.
+
+        范围覆盖同番号兄弟文件 (同库), 后继只在父成功后创建, 因此整理发生在刮削完成之后.
+        按番号刮削且库内无文件时可落盘对象为空, 不链; `media_file_id` 非空但读不到文件或库说明
+        索引与任务不一致, 记 debug 后不链.
         ``priority=-1``: 不抢占交互提交的任务; 自动整理彼此仍按 FIFO.
 
         整段 ``except`` 只为不让已写库的刮削任务转为 FAILED; 这一支不可达于任何预期输入, 出现即模型或
@@ -277,10 +294,13 @@ class ScrapeHandler(TaskHandler[ScrapePayload, ScrapeResult]):
                 return []
             if not library.auto_organize:
                 return []
-            organize = OrganizePayload(library_id=file.library_id, media_file_ids=[file.id])
+            media_file_ids = [m.id for m in linked if m.id is not None and m.library_id == file.library_id]
+            if not media_file_ids:
+                media_file_ids = [file.id]
+            organize = OrganizePayload(library_id=file.library_id, media_file_ids=media_file_ids)
             return [
                 FollowupTask(
-                    key=f"organize:{file.id}",
+                    key=f"organize:{file.library_id}:{media_file_ids[0]}",
                     task_type=TaskType.ORGANIZE,
                     payload=organize.model_dump(mode="json"),
                     priority=-1,

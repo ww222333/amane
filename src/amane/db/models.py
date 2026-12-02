@@ -15,7 +15,7 @@ from ..library import (
     SubtitleExtensions,
     TrailerPattern,
 )
-from ..organize.path_templates import VIDEO_TEMPLATE_DEFAULT, PathTemplate
+from ..organize.path_templates import VIDEO_TEMPLATE_DEFAULT, ExtrafanartNameTemplate, PathTemplate
 from ..organize.strm_content import StrmContentTemplate
 from ..parsing import ContentType, Mosaic
 
@@ -42,6 +42,9 @@ class TaskType(StrEnum):
     RESCRAPE = "rescrape"
     SCAN_INVALID = "scan_invalid"
     DELETE = "delete"
+    SEMANTIC_INDEX = "semantic_index"
+    SEMANTIC_BENCHMARK = "semantic_benchmark"
+    ACTOR_PUSH = "actor_push"
 
 
 class RoutineType(StrEnum):
@@ -49,6 +52,7 @@ class RoutineType(StrEnum):
     UPSCALE = "upscale"
     R18_IMPORT = "r18_import"
     RESCRAPE = "rescrape"
+    SEMANTIC_INDEX = "semantic_index"
 
 
 class TaskStatus(StrEnum):
@@ -218,11 +222,18 @@ def has_subtitle_predicate() -> ColumnElement[bool]:
 
 class Metadata(SQLModel, table=True):
     __tablename__ = "metadata"  # type: ignore[assignment]
-    # number 唯一性大小写不敏感 (COLLATE NOCASE); 存库保留首次写入的原始大小写.
-    __table_args__ = (Index("ix_metadata_number", text("number COLLATE NOCASE"), unique=True),)
+    __table_args__ = (
+        # number 唯一性大小写不敏感 (COLLATE NOCASE); 存库保留首次写入的原始大小写.
+        Index("ix_metadata_number", text("number COLLATE NOCASE"), unique=True),
+        # 列表默认排序 ORDER BY updated_at DESC, id ASC; 方向写进索引定义才不必临时排序:
+        # 反向扫描升序索引得到的是 updated_at DESC, id DESC, 兜底列方向相反.
+        Index("ix_metadata_updated_at_id", text("updated_at DESC"), "id"),
+    )
 
     id: int | None = Field(default=None, primary_key=True)
     number: str = Field(nullable=False)
+    #: 番号类型; 只在条目创建时落定 (契约见 docs/dev/data-model.md), 不随挂载文件或后续刮削变化, 也不进对外 PATCH.
+    content_type: ContentType = Field(default=ContentType.UNKNOWN, index=True)
 
     title: str | None = None
     actors: list[str] = Field(default_factory=list, sa_column=Column(JSON))
@@ -384,6 +395,8 @@ class Library(SQLModel, table=True):
     poster_template: PathTemplate | None = None
     fanart_template: PathTemplate | None = None
     extrafanart_template: PathTemplate | None = None
+    extrafanart_name_template: ExtrafanartNameTemplate | None = None
+    """剧照文件名模板; 空则 `{index}.jpg`. 只能是文件名, 必须含 `{index}` 或 `{index_padded}`."""
     nfo_template: PathTemplate | None = None
     #: 漫剧 / 剧集: 剧级 NFO 路径 (默认 ``{video_dir}/tvshow.nfo``); 空则用默认.
     tvshow_nfo_template: PathTemplate | None = None

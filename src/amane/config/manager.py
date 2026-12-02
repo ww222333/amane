@@ -35,6 +35,7 @@ from ..enums import (
     WatermarkCorner,
     WatermarkKind,
 )
+from ..net.bsk import resolve_bsk_path
 from ..parsing import ContentType
 from ..plugins.models import PluginConfig
 from ..sr import SrPreset
@@ -297,7 +298,7 @@ class SiteConfig(BaseModel):
     @field_validator("browser_backend")
     @classmethod
     def _override_engine_available(cls, v: BrowserBackendName | None) -> BrowserBackendName | None:
-        return None if v is None else _require_browser_engine(v)
+        return None if v is None else _require_browser_engine(v, strict=False)
 
     api_token: str | None = Field(default=None, json_schema_extra={"x-visible-keys": _SITES_WITH_API_TOKEN})
     official_routes: dict[str, Manufacturer] = Field(
@@ -601,8 +602,19 @@ class WatermarkConfig(BaseModel):
         return _complete_frozen_dict(v, dict.fromkeys(WatermarkKind, WatermarkCorner.TOP_LEFT))
 
 
-def _require_browser_engine(backend: BrowserBackendName) -> BrowserBackendName:
+def _require_browser_engine(
+    backend: BrowserBackendName, *, bsk_path: str | None = None, strict: bool = True
+) -> BrowserBackendName:
     """本地引擎不在当前分发时拒绝配置, 不等到启动浏览器才报 ModuleNotFoundError."""
+    if backend is BrowserBackendName.BSK:
+        # 来源级覆盖看不到全局 bsk_path, 只在这一层放行, 运行期再报.
+        if not strict:
+            return backend
+        if resolve_bsk_path(bsk_path) is None:
+            raise ValueError(
+                "浏览器后端 bsk 不可用: 未找到 bsk CLI, 请安装 BrowserSkill 并连接浏览器扩展, 或改用 solver"
+            )
+        return backend
     module = {BrowserBackendName.PATCHRIGHT: "patchright", BrowserBackendName.CAMOUFOX: "camoufox"}.get(backend)
     if module is None:
         return backend
@@ -615,15 +627,20 @@ def _require_browser_engine(backend: BrowserBackendName) -> BrowserBackendName:
 
 class BrowserConfig(BaseModel):
     backend: BrowserBackendName = BrowserBackendName.OFF
+    bsk_path: str | None = Field(
+        default=None,
+        json_schema_extra={"x-widget": "PathPicker", "x-path-type": "file"},
+    )
+    """``bsk`` CLI 的路径; 桌面壳的 PATH 不含登录 shell 条目, 留空时从 PATH 查找."""
     timeout: int = Field(default=30000, ge=5000, le=120000)
     """页面导航默认超时 (毫秒); 单次渲染可覆盖."""
     solver_url: str = Field(default="http://127.0.0.1:8191", pattern=r"^https?://.+")
     """FlareSolverr 兼容服务地址; 仅 ``solver`` 后端使用. 服务不允许暴露到公网."""
 
-    @field_validator("backend")
-    @classmethod
-    def _engine_available(cls, v: BrowserBackendName) -> BrowserBackendName:
-        return _require_browser_engine(v)
+    @model_validator(mode="after")
+    def _engine_available(self) -> BrowserConfig:
+        _require_browser_engine(self.backend, bsk_path=self.bsk_path)
+        return self
 
 
 class NetworkConfig(BaseModel):
@@ -761,6 +778,13 @@ class AgentConfig(BaseModel):
     """单次回复的输出上限. 超过模型上限时上游拒绝请求."""
 
     rate_limit: float = Field(default=2.0, ge=0.1, le=100)
+
+    retry_initial_s: float = Field(default=1.0, ge=0.1, le=60.0)
+    """请求失败后的首次退避; 此后按固定倍数递增, 且不超过 ``retry_max_s``."""
+
+    retry_max_s: float = Field(default=60.0, ge=1.0, le=600.0)
+    """单次退避上限. 重试不设次数上限, 由用户停止回合终止."""
+
     sql_timeout_ms: int = Field(default=1000, ge=50, le=60_000, json_schema_extra={"x-hidden": True})
     """只读 SQL 默认超时 (毫秒). 超过须用户批准放宽."""
 
@@ -799,6 +823,9 @@ class ActorScrapingConfig(BaseModel):
     download_images: bool = True
     auto_scrape: bool = True
     """影片刮削成功后自动入队该片演员的 ACTOR_SCRAPE; 已刮过的 Actor 跳过."""
+
+    auto_push: bool = Field(default=False, description="演员刮削成功后自动将该演员推送到媒体服务器")
+    """媒体服务器未配置时静默跳过."""
 
     gfriends_repo: str = Field(default="https://github.com/gfriends/gfriends", description="gFriends GitHub 仓库 URL")
 

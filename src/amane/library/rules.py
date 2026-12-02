@@ -71,7 +71,7 @@ def fail_dir_for_scan(*, fail_dir: str, exclude_fail_dir: bool) -> str:
 
 # .strm 在扫描扩展名里 (当正片入口), 但是路径指针不是视频字节; 大小过滤不把它当视频字节.
 POINTER_EXTENSIONS = frozenset({".strm"})
-"""路径指针: 在扫描扩展名里 (当正片入口), 但内容是地址而不是视频字节; 大小过滤不按它算."""
+"""路径指针: 在扫描扩展名里 (当正片入口), 但内容是地址而不是视频字节, 大小过滤不按它算."""
 
 
 def compile_skip_patterns(patterns: Sequence[str | None] | None) -> list[Pattern[str]] | None:

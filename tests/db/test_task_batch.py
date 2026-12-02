@@ -9,7 +9,9 @@ import pytest
 from amane.api.models.tasks import TaskBatchAction
 from amane.api.support.task_batch import cleanup_task_artifacts, execute_task_batch
 from amane.db.models import TaskStatus, TaskType
+from amane.observability import task_dir_for
 from amane.scheduler.worker import CANCEL_ERROR
+from tests.helpers import finish_task
 
 if TYPE_CHECKING:
     from amane.db.repository import Repository
@@ -23,18 +25,14 @@ def _cancel(*, ok: bool = True) -> Callable[[int], Awaitable[bool]]:
 
 
 @pytest.mark.asyncio(loop_scope="function")
-async def test_cleanup_task_artifacts_removes_log(repo: Repository, tmp_path: Path) -> None:
+async def test_cleanup_task_artifacts_removes_task_dir(repo: Repository, tmp_path: Path) -> None:
     t = await repo.create_task(task_type=TaskType.SCRAPE, payload={})
     assert t.id is not None
-    rel = f"tasks/task-{t.id}/task.log"
-    await repo.update_task_log_file(t.id, rel)
-    refreshed = await repo.get_task(t.id)
-    assert refreshed is not None
-    log_path = tmp_path / rel
-    log_path.parent.mkdir(parents=True)
-    log_path.write_text('{"event": "x"}\n', encoding="utf-8")
-    cleanup_task_artifacts(refreshed, tmp_path)
-    assert not log_path.exists()
+    task_dir = task_dir_for(tmp_path, t.id)
+    (task_dir / "http").mkdir(parents=True)
+    (task_dir / "task.log").write_text('{"event": "x"}\n', encoding="utf-8")
+    cleanup_task_artifacts(t, tmp_path)
+    assert not task_dir.exists()
 
 
 @pytest.mark.asyncio(loop_scope="function")
@@ -43,7 +41,7 @@ async def test_batch_delete_counts_and_skips_active_chain(repo: Repository, tmp_
     for _ in range(3):
         t = await repo.create_task(task_type=TaskType.SCRAPE, payload={})
         assert t.id is not None
-        await repo.complete_task(t.id)
+        await finish_task(repo, t.id)
         ids.append(t.id)
     queued = await repo.create_task(task_type=TaskType.SCRAPE, payload={})
     assert queued.id is not None
@@ -77,7 +75,7 @@ async def test_batch_delete_counts_and_skips_active_chain(repo: Repository, tmp_
     )
     lone = await repo.create_task(task_type=TaskType.CLEANUP, payload={})
     assert lone.id is not None
-    await repo.complete_task(lone.id)
+    await finish_task(repo, lone.id)
     filtered = await execute_task_batch(
         action=TaskBatchAction.DELETE,
         repo=repo,
@@ -95,8 +93,8 @@ async def test_batch_delete_counts_and_skips_active_chain(repo: Repository, tmp_
     scrape = await repo.create_task(task_type=TaskType.SCRAPE, payload={})
     refresh = await repo.create_task(task_type=TaskType.REFRESH, payload={})
     assert scrape.id is not None and refresh.id is not None
-    await repo.complete_task(scrape.id)
-    await repo.complete_task(refresh.id)
+    await finish_task(repo, scrape.id)
+    await finish_task(repo, refresh.id)
     by_type = await execute_task_batch(
         action=TaskBatchAction.DELETE,
         repo=repo,
@@ -129,14 +127,12 @@ async def test_batch_delete_mixed_tree_keeps_failed_under_root(repo: Repository,
     )
     done_child, failed_child = children
     assert done_child.id is not None and failed_child.id is not None
-    await repo.complete_task(done_child.id)
+    await finish_task(repo, done_child.id)
     await repo.fail_task(failed_child.id, error="boom")
 
-    rel = f"tasks/task-{parent.id}/task.log"
-    await repo.update_task_log_file(parent.id, rel)
-    log_path = tmp_path / rel
-    log_path.parent.mkdir(parents=True)
-    log_path.write_text('{"event": "parent"}\n', encoding="utf-8")
+    parent_dir = task_dir_for(tmp_path, parent.id)
+    parent_dir.mkdir(parents=True)
+    (parent_dir / "task.log").write_text('{"event": "parent"}\n', encoding="utf-8")
 
     cleared_done = await execute_task_batch(
         action=TaskBatchAction.DELETE,
@@ -151,7 +147,7 @@ async def test_batch_delete_mixed_tree_keeps_failed_under_root(repo: Repository,
     assert await repo.get_task(done_child.id) is None
     assert await repo.get_task(parent.id) is not None
     assert await repo.get_task(failed_child.id) is not None
-    assert log_path.is_file()
+    assert (parent_dir / "task.log").is_file()
     listed = await repo.list_tasks(statuses=[TaskStatus.FAILED], roots_only=True)
     assert parent.id in {t.id for t in listed}
 
@@ -179,7 +175,7 @@ async def test_batch_delete_mixed_tree_keeps_failed_under_root(repo: Repository,
     )
     assert cleared_empty.affected == 1
     assert await repo.get_task(parent.id) is None
-    assert not log_path.is_file()
+    assert not parent_dir.exists()
 
 
 @pytest.mark.asyncio(loop_scope="function")
@@ -203,7 +199,7 @@ async def test_batch_cancel_queued_running_and_filter(repo: Repository, tmp_path
 
     done = await repo.create_task(task_type=TaskType.SCRAPE, payload={})
     assert done.id is not None
-    await repo.complete_task(done.id)
+    await finish_task(repo, done.id)
     skip = await execute_task_batch(
         action=TaskBatchAction.CANCEL,
         repo=repo,
@@ -309,7 +305,7 @@ async def test_batch_retry(repo: Repository, tmp_path: Path) -> None:
     b = await repo.create_task(task_type=TaskType.SCRAPE, payload={"n": 2})
     assert a.id is not None and b.id is not None
     await repo.fail_task(a.id, error="x")
-    await repo.complete_task(b.id)
+    await finish_task(repo, b.id)
     filtered = await execute_task_batch(
         action=TaskBatchAction.RETRY,
         repo=repo,

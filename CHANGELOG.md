@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.24
+
+### 修复
+
+- **启动失败**: `ColdSettings` 补齐 `image_token` / `trusted_origins` / `cors_origins`, 修复合入上游鉴权后进程无法启动
+- **插件本地封面**: 恢复合入时丢失的 `amane-local:` 解析与物化改写
+
 ## v1.0.23
 
 ### 修复

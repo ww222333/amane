@@ -1,7 +1,7 @@
-"""维基来源: 简介拼装与词条语言回退.
+"""维基来源: 简介拼装、信息框字段与词条语言回退.
 
 fixture 用例 (amane-testdata) 覆盖真实页面, 这里只覆盖规则与无法搬进 TOML 的部分:
-章节白名单与层级归属、引用标记、长度上限、多语言回退与请求次数.
+章节白名单与层级归属、引用标记、长度上限、信息框身材行的取值规则、多语言回退与请求次数.
 """
 
 from __future__ import annotations
@@ -70,6 +70,48 @@ _OVERVIEW_CASES: list[tuple[str, str, str | None]] = [
         '<h2>人物<span class="mw-editsection">[編集]</span></h2><p>人物段落。</p>',
         "人物段落。",
     ),
+    # 存档标注是模板后缀, 三种语言的渲染形态都要删除; 段落里的合法句子照旧保留.
+    (
+        "中文存档标注",
+        "<p>所属事务所 （页面存档备份，存于互联网档案馆）。</p>",
+        "所属事务所。",
+    ),
+    (
+        "中文繁体存档标注",
+        "<p>所屬事務所 （頁面存檔備份，存於互聯網檔案館）</p>",
+        "所屬事務所",
+    ),
+    # 木下日葵 (zh.wikipedia 木下日葵): 标注就长在导语段里, 与链接节点同处一段.
+    (
+        "导语内联存档标注",
+        '<p><b>木下日葵</b>（日语：<span lang="ja">木下ひまり</span>，1996年5月21日—），日本AV女优。'
+        '所属事务所是<a rel="nofollow" class="external text" href="https://actenter.com/">ACT</a>'
+        ' （<a rel="nofollow" class="external text" href="//web.archive.org/web/20211216004946/https://actenter.com/">'
+        '页面存档备份</a>，存于<a href="/wiki/%E4%BA%92%E8%81%94%E7%BD%91%E6%A1%A3%E6%A1%88%E9%A6%86" '
+        'title="互联网档案馆">互联网档案馆</a>）。</p>',
+        "木下日葵（日语：木下ひまり，1996年5月21日—），日本AV女优。所属事务所是ACT。",
+    ),
+    (
+        "中文原始内容存档",
+        "<p>『熱体夜』 [2016-09-16]. （原始内容存档于2016-09-14）.</p>",
+        "『熱体夜』 [2016-09-16]",
+    ),
+    (
+        "日文时点存档",
+        "<p>出演 （2020年1月15日時点のオリジナルよりアーカイブ）。</p>",
+        "出演。",
+    ),
+    (
+        "日文访问日期",
+        "<p>インタビュー（2020年1月15日閲覧）。</p>",
+        "インタビュー。",
+    ),
+    (
+        "英文存档标注",
+        "<p>Official site. Archived from the original on 2020-01-15.</p>",
+        "Official site.",
+    ),
+    ("存档一词不误删", "<p>彼女はアーカイブ好きとして知られる。</p>", "彼女はアーカイブ好きとして知られる。"),
     ("信息框内段落跳过", '<table class="infobox"><tr><td><p>情報框文字。</p></td></tr></table><p>导语。</p>', "导语。"),
     ("列表整块取用", "<h2>人物</h2><ul><li>第一项</li><li>第二项</li></ul>", "第一项\n第二项"),
     ("嵌套列表不重复", "<h2>人物</h2><ul><li>父项<ul><li>子项</li></ul></li></ul>", "父项子项"),
@@ -162,12 +204,37 @@ def test_infobox_fields(case_id: str, infobox: str, birthplace: str | None, birt
     assert (page.birthplace, page.birthday) == (birthplace, birthday)
 
 
-def _entity(*, labels: dict[str, str], sitelinks: dict[str, str], birthday: str | None = None) -> dict[str, Any]:
+def test_infobox_figure_rejects_imperial_rows() -> None:
+    """只有英制行时身材字段必须留空.
+
+    真实页面里的英制行永远排在公制行之后, 只按「首个可解析值胜出」也能通过 fixture 用例,
+    因此单位校验这条守卫只能用构造的信息框覆盖 (其余身材形态见 amane-testdata 的 wikipedia 目录).
+    """
+    infobox = (
+        "<table class='infobox'><tr><th>身長 / 体重</th><td>5 ft 3 in / ― lb</td></tr>"
+        "<tr><th>スリーサイズ</th><td>35 - 21 - 35 in</td></tr>"
+        "<tr><th>ブラサイズ</th><td>F</td></tr></table>"
+    )
+    page = _parse_wiki_page(_JA_URL, _page(f"{infobox}<p>导语。</p>"))
+    figure = page.figure
+    assert (figure.height, figure.bust, figure.waist, figure.hip, figure.cup) == (None, None, None, None, "F")
+
+
+def _entity(
+    *,
+    labels: dict[str, str],
+    sitelinks: dict[str, str],
+    birthday: str | None = None,
+    height: tuple[str, str] | None = None,
+) -> dict[str, Any]:
     claims: dict[str, Any] = {
         "P106": [{"mainsnak": {"datavalue": {"value": {"id": "Q1079215"}}}}],
     }
     if birthday is not None:
         claims["P569"] = [{"mainsnak": {"datavalue": {"value": {"time": f"+{birthday}T00:00:00Z"}}}}]
+    if height is not None:
+        amount, unit = height
+        claims["P2048"] = [{"mainsnak": {"datavalue": {"value": {"amount": amount, "unit": unit}}}}]
     return {
         "labels": {lang: {"value": value} for lang, value in labels.items()},
         "descriptions": {"ja": {"value": _AV_DESCRIPTION}},
@@ -302,3 +369,50 @@ async def test_entry_language_narrowed_list_without_sitelink() -> None:
     assert meta.source_url == f"https://www.wikidata.org/wiki/{_QID}"
     assert meta.overview is None
     assert fetched == []
+
+
+_CM_UNIT = "http://www.wikidata.org/entity/Q174728"
+_INCH_UNIT = "http://www.wikidata.org/entity/Q218593"
+_HEIGHT_INFOBOX = "<table class='infobox'><tr><th>身長 / 体重</th><td>160 cm / ― kg</td></tr></table>"
+
+# (id, 信息框, P2048 (量值, 单位), 期望身高): 身高以词条信息框为准, 实体声明只作兜底.
+# 声明是构造的: 真实 entity fixture 的量值与信息框同值, 用真实数据区分不出优先级与单位守卫.
+_HEIGHT_CLAIM_CASES: list[tuple[str, str, tuple[str, str] | None, int | None]] = [
+    ("信息框优先", _HEIGHT_INFOBOX, ("+159", _CM_UNIT), 160),
+    ("无身材行取声明", "<table class='infobox'></table>", ("+159", _CM_UNIT), 159),
+    ("单位不是厘米", "<table class='infobox'></table>", ("+63", _INCH_UNIT), None),
+    ("小数声明", "<table class='infobox'></table>", ("+159.5", _CM_UNIT), None),
+    ("缺声明", "<table class='infobox'></table>", None, None),
+]
+_HEIGHT_CLAIM_IDS = [case[0] for case in _HEIGHT_CLAIM_CASES]
+
+
+@pytest.mark.parametrize(("case_id", "infobox", "height", "expected"), _HEIGHT_CLAIM_CASES, ids=_HEIGHT_CLAIM_IDS)
+@pytest.mark.asyncio
+async def test_height_claim_fallback(
+    case_id: str, infobox: str, height: tuple[str, str] | None, expected: int | None
+) -> None:
+    crawler, _ = _crawler(
+        _entity(labels={"ja": _NAME}, sitelinks={"ja": "伊藤舞雪"}, height=height),
+        {"ja.wikipedia.org": _page(f"{infobox}<p>导语。</p>")},
+    )
+    meta = await crawler.fetch(_NAME)
+    assert meta is not None
+    assert meta.height == expected
+
+
+@pytest.mark.asyncio
+async def test_figure_reaches_metadata() -> None:
+    """信息框身材行必须落进 ActorMetadata, 三围与罩杯同源."""
+    infobox = (
+        "<table class='infobox'><tr><th>身長 / 体重</th><td>149 cm / ― kg</td></tr>"
+        "<tr><th>スリーサイズ</th><td>79 - 52 - 78 cm</td></tr>"
+        "<tr><th>ブラサイズ</th><td>H</td></tr></table>"
+    )
+    crawler, _ = _crawler(
+        _entity(labels={"ja": _NAME}, sitelinks={"ja": "伊藤舞雪"}),
+        {"ja.wikipedia.org": _page(infobox)},
+    )
+    meta = await crawler.fetch(_NAME)
+    assert meta is not None
+    assert (meta.height, meta.bust, meta.waist, meta.hip, meta.cup) == (149, 79, 52, 78, "H")

@@ -137,12 +137,13 @@
     "disableSelected": "停用",
     "enableAutoEnqueueSelected": "自动刮削新条目",
     "disableAutoEnqueueSelected": "不自动刮削",
-    "rescrape": "重新刮削",
+    "scrape": "刮削",
     "ignore": "忽略",
     "unignore": "取消忽略",
     "markRead": "标为已读",
     "markUnread": "标为未读",
-    "setIgnoreKeywords": "设置忽略关键词"
+    "setIgnoreKeywords": "设置忽略关键词",
+    "rescrape": "重新刮削"
   },
   "confirm": {
     "deleteTitle": "删除订阅源",

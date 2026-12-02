@@ -149,12 +149,13 @@
     "disableSelected": "Disable",
     "enableAutoEnqueueSelected": "Auto-scrape new items",
     "disableAutoEnqueueSelected": "No auto-scrape",
-    "rescrape": "Rescrape",
+    "scrape": "Scrape",
     "ignore": "Ignore",
     "unignore": "Unignore",
     "markRead": "Mark as read",
     "markUnread": "Mark as unread",
-    "setIgnoreKeywords": "Set ignore keywords"
+    "setIgnoreKeywords": "Set ignore keywords",
+    "rescrape": "Rescrape"
   },
   "confirm": {
     "deleteTitle": "Delete feed",

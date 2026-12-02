@@ -97,20 +97,6 @@
     "cloudPath": "CloudDrive 路径",
     "cloudPathHint": "库路径对应的 CloudDrive2 内的路径"
   },
-  "contentType": {
-    "label": "刮削路由",
-    "hint": "未指定时按文件名与番号推断; 指定后该库刮削固定走此类型路由",
-    "unset": "未指定",
-    "censored": "有码",
-    "uncensored": "无码",
-    "chinese": "国产",
-    "western": "欧美",
-    "fc2": "FC2",
-    "amateur": "素人",
-    "hentai": "动漫",
-    "manju": "漫剧",
-    "unknown": "未知"
-  },
   "recursive": "递归扫描",
   "nonRecursive": "非递归扫描",
   "emptyList": "未配置媒体库",
@@ -130,15 +116,6 @@
   "fieldSubtitleExtensionsHint": "逗号分隔",
   "fieldMoveMode": "整理方式",
   "fieldWriteNfo": "写入 NFO",
-  "fieldTrashEmptySource": "整理时移走无视频目录",
-  "fieldTrashEmptySourceHint": "整理后扫描整个媒体库; 递归已无视频的目录整夹进入 .amane_trash (不含库根、回收站、刮削失败输出目录)",
-  "fieldFailDir": "刮削失败输出目录",
-  "fieldFailDirHint": "在库路径下浏览选择子目录; 整理时可将无元数据的整夹移入此处. 留空关闭",
-  "fieldFailDirPlaceholder": "点击浏览, 在库下选择目录",
-  "fieldMoveToFailDir": "整理时移入刮削失败目录",
-  "fieldMoveToFailDirHint": "无 Metadata 的正片整夹移入失败目录; 须先选择目录",
-  "fieldExcludeFailDir": "排除刮削失败目录",
-  "fieldExcludeFailDirHint": "扫描、监控与整理剪枝跳过该目录, 刮削不会再次入队",
   "fieldCopyResources": "整理时复制",
   "fieldCopyResourcesHint": "整理时把已下载的资源复制到库路径",
   "copyResource": {
@@ -193,19 +170,22 @@
       "ext": "文件扩展名(不含点). 字幕模板为该字幕扩展名",
       "raw_name": "源视频文件名. 例 A/B.mp4 → B",
       "raw_dir": "源文件父目录名. 例 A/B/C.mp4 → B",
+      "raw_relpath": "源文件相对库根目录的路径 (含文件名与扩展名). 例 /lib/A/B.mp4 → A/B.mp4",
       "mosaic?": "[可空]马赛克情况",
       "content_type": "内容类型",
       "def?": "[可空]分辨率(文件名检测)",
-      "cd?": "[可空]多碟 / 分盘序号",
-      "season?": "[可空]季号 (两位补零)",
-      "episode?": "[可空]集号 (两位补零)",
+      "cd?": "[可空]分集序号",
       "sub?": "[可空]字幕情况",
       "video_dir": "整理后视频所在目录. 链接模板与附属资源模板可用",
       "video_name": "整理后视频文件名 (不含扩展名). 链接模板与附属资源模板可用",
       "video_relpath": "整理后视频相对库根目录的路径. 链接模板、附属资源模板与 STRM 内容模板可用",
       "link_dir": "链接所在目录; 未设置链接模板时同 {video_dir}",
       "link_name": "整理后链接文件名 (不含扩展名); 未设置链接模板时同 {video_name}",
-      "raw_srt_name": "字幕源文件名. 例 A/foo.zh.srt → foo.zh"
+      "raw_srt_name": "字幕源文件名. 例 A/foo.zh.srt → foo.zh",
+      "index": "剧照序号, 从 1 开始. 只在剧照文件名模板里可用",
+      "index_padded": "补零剧照序号, 宽度取剧照数量位数. 只在剧照文件名模板里可用",
+      "season?": "[可空]季号 (两位补零)",
+      "episode?": "[可空]集号 (两位补零)"
     }
   },
   "tpl": {
@@ -213,11 +193,12 @@
     "poster": "海报模板",
     "fanart": "背景图模板",
     "extrafanart": "剧照模板",
-    "nfo": "NFO 模板 (影片)",
-    "tvshowNfo": "剧集主 NFO 模板",
-    "episodeNfo": "分集 NFO 模板",
+    "extrafanartName": "剧照文件名模板",
+    "nfo": "NFO 模板",
     "trailer": "预告片模板",
-    "subtitle": "字幕模板"
+    "subtitle": "字幕模板",
+    "tvshowNfo": "剧集主 NFO 模板",
+    "episodeNfo": "分集 NFO 模板"
   },
   "cleanup": {
     "tooltip": "清理无效文件、残留目录与空目录",
@@ -272,5 +253,28 @@
     "noise": "系统文件",
     "noiseHint": "操作系统或同步工具生成的产物, 会随目录一起删除",
     "showNoise": "显示系统文件"
-  }
+  },
+  "contentType": {
+    "label": "刮削路由",
+    "hint": "未指定时按文件名与番号推断; 指定后该库刮削固定走此类型路由",
+    "unset": "未指定",
+    "censored": "有码",
+    "uncensored": "无码",
+    "chinese": "国产",
+    "western": "欧美",
+    "fc2": "FC2",
+    "amateur": "素人",
+    "hentai": "动漫",
+    "manju": "漫剧",
+    "unknown": "未知"
+  },
+  "fieldTrashEmptySource": "整理时移走无视频目录",
+  "fieldTrashEmptySourceHint": "整理后扫描整个媒体库; 递归已无视频的目录整夹进入 .amane_trash (不含库根、回收站、刮削失败输出目录)",
+  "fieldFailDir": "刮削失败输出目录",
+  "fieldFailDirHint": "在库路径下浏览选择子目录; 整理时可将无元数据的整夹移入此处. 留空关闭",
+  "fieldFailDirPlaceholder": "点击浏览, 在库下选择目录",
+  "fieldMoveToFailDir": "整理时移入刮削失败目录",
+  "fieldMoveToFailDirHint": "无 Metadata 的正片整夹移入失败目录; 须先选择目录",
+  "fieldExcludeFailDir": "排除刮削失败目录",
+  "fieldExcludeFailDirHint": "扫描、监控与整理剪枝跳过该目录, 刮削不会再次入队"
 }

@@ -2,6 +2,7 @@
   "title": "设置",
   "tabs": {
     "scraping": "影片刮削",
+    "media_server": "媒体服务器",
     "actor_scraping": "演员刮削",
     "agent": "智能体",
     "network": "网络",
@@ -10,7 +11,8 @@
     "logging": "日志",
     "sr": "图像超分",
     "llm": "LLM 翻译",
-    "watermark": "水印"
+    "watermark": "水印",
+    "semantic": "语义检索"
   },
   "config": {
     "loadError": "加载配置失败"
@@ -26,7 +28,8 @@
     "webViewUnknown": "未知",
     "chromiumOutdated": "Chromium {{major}} 低于前端需要的 {{min}}. 请更新系统 WebView, 否则布局与样式会残缺",
     "updateWebView": "打开 WebView 的商店页",
-    "appVersion": "APP 版本"
+    "appVersion": "APP 版本",
+    "exitApp": "退出 APP"
   },
   "fields": {
     "scraping": {
@@ -50,7 +53,7 @@
       },
       "crop_poster": {
         "label": "裁切海报",
-        "description": "从封面自动裁切生成海报"
+        "description": "从封面自动裁切生成海报, 仅有码与无码生效"
       },
       "poster_crop_skip_ratio": {
         "label": "海报裁切跳过阈值比例",
@@ -89,6 +92,7 @@
             "airav": "airav",
             "avbase": "avbase",
             "avsox": "avsox",
+            "c0930": "c0930",
             "dahlia": "dahlia",
             "dmm": "dmm",
             "faleno": "faleno",
@@ -99,6 +103,8 @@
             "getchu": "getchu",
             "gfriends": "gfriends",
             "giga": "giga",
+            "h0930": "h0930",
+            "h4610": "h4610",
             "iqqtv": "iqqtv",
             "jav321": "jav321",
             "javbus": "javbus",
@@ -112,13 +118,20 @@
             "r18dev": "r18dev",
             "theporndb": "theporndb",
             "wikipedia": "wikipedia",
-            "xcity": "xcity"
+            "xcity": "xcity",
+            "1pondo": "1pondo",
+            "caribbeancom": "caribbeancom",
+            "10musume": "10musume",
+            "pacopacomama": "pacopacomama",
+            "muramura": "muramura",
+            "heyzo": "heyzo"
           },
           "$": {
             "options": {
               "airav": "airav",
               "avbase": "avbase",
               "avsox": "avsox",
+              "c0930": "c0930",
               "dahlia": "dahlia",
               "dmm": "dmm",
               "faleno": "faleno",
@@ -129,6 +142,8 @@
               "getchu": "getchu",
               "gfriends": "gfriends",
               "giga": "giga",
+              "h0930": "h0930",
+              "h4610": "h4610",
               "iqqtv": "iqqtv",
               "jav321": "jav321",
               "javbus": "javbus",
@@ -142,7 +157,13 @@
               "r18dev": "r18dev",
               "theporndb": "theporndb",
               "wikipedia": "wikipedia",
-              "xcity": "xcity"
+              "xcity": "xcity",
+              "1pondo": "1pondo",
+              "caribbeancom": "caribbeancom",
+              "10musume": "10musume",
+              "pacopacomama": "pacopacomama",
+              "muramura": "muramura",
+              "heyzo": "heyzo"
             }
           }
         }
@@ -172,6 +193,7 @@
             "airav": "airav",
             "avbase": "avbase",
             "avsox": "avsox",
+            "c0930": "c0930",
             "dahlia": "dahlia",
             "dmm": "dmm",
             "faleno": "faleno",
@@ -182,6 +204,8 @@
             "getchu": "getchu",
             "gfriends": "gfriends",
             "giga": "giga",
+            "h0930": "h0930",
+            "h4610": "h4610",
             "iqqtv": "iqqtv",
             "jav321": "jav321",
             "javbus": "javbus",
@@ -195,13 +219,20 @@
             "r18dev": "r18dev",
             "theporndb": "theporndb",
             "wikipedia": "wikipedia",
-            "xcity": "xcity"
+            "xcity": "xcity",
+            "1pondo": "1pondo",
+            "caribbeancom": "caribbeancom",
+            "10musume": "10musume",
+            "pacopacomama": "pacopacomama",
+            "muramura": "muramura",
+            "heyzo": "heyzo"
           },
           "$": {
             "options": {
               "airav": "airav",
               "avbase": "avbase",
               "avsox": "avsox",
+              "c0930": "c0930",
               "dahlia": "dahlia",
               "dmm": "dmm",
               "faleno": "faleno",
@@ -212,6 +243,8 @@
               "getchu": "getchu",
               "gfriends": "gfriends",
               "giga": "giga",
+              "h0930": "h0930",
+              "h4610": "h4610",
               "iqqtv": "iqqtv",
               "jav321": "jav321",
               "javbus": "javbus",
@@ -225,7 +258,13 @@
               "r18dev": "r18dev",
               "theporndb": "theporndb",
               "wikipedia": "wikipedia",
-              "xcity": "xcity"
+              "xcity": "xcity",
+              "1pondo": "1pondo",
+              "caribbeancom": "caribbeancom",
+              "10musume": "10musume",
+              "pacopacomama": "pacopacomama",
+              "muramura": "muramura",
+              "heyzo": "heyzo"
             }
           }
         }
@@ -265,6 +304,7 @@
           "airav": "airav",
           "avbase": "avbase",
           "avsox": "avsox",
+          "c0930": "c0930",
           "dahlia": "dahlia",
           "dmm": "dmm",
           "faleno": "faleno",
@@ -275,6 +315,8 @@
           "getchu": "getchu",
           "gfriends": "gfriends",
           "giga": "giga",
+          "h0930": "h0930",
+          "h4610": "h4610",
           "iqqtv": "iqqtv",
           "jav321": "jav321",
           "javbus": "javbus",
@@ -288,7 +330,13 @@
           "r18dev": "r18dev",
           "theporndb": "theporndb",
           "wikipedia": "wikipedia",
-          "xcity": "xcity"
+          "xcity": "xcity",
+          "1pondo": "1pondo",
+          "caribbeancom": "caribbeancom",
+          "10musume": "10musume",
+          "pacopacomama": "pacopacomama",
+          "muramura": "muramura",
+          "heyzo": "heyzo"
         },
         "$": {
           "base_url": {
@@ -318,6 +366,7 @@
               "off": "关闭",
               "patchright": "Patchright",
               "camoufox": "Camoufox",
+              "bsk": "BrowserSkill",
               "solver": "Solver 服务"
             }
           },
@@ -385,7 +434,7 @@
       },
       "content_routes": {
         "label": "类型路由",
-        "description": "按影片类型指定来源站点、默认优先级, 以及自定义番号前缀",
+        "description": "按影片类型指定来源站点和默认优先级",
         "options": {
           "censored": "有码",
           "uncensored": "无码",
@@ -398,6 +447,84 @@
           "unknown": "未知"
         },
         "$": {
+          "options": {
+            "airav": "airav",
+            "avbase": "avbase",
+            "avsox": "avsox",
+            "c0930": "c0930",
+            "dahlia": "dahlia",
+            "dmm": "dmm",
+            "faleno": "faleno",
+            "fc2": "fc2",
+            "fc2club": "fc2club",
+            "fc2ppvdb": "fc2ppvdb",
+            "freejavbt": "freejavbt",
+            "getchu": "getchu",
+            "gfriends": "gfriends",
+            "giga": "giga",
+            "h0930": "h0930",
+            "h4610": "h4610",
+            "iqqtv": "iqqtv",
+            "jav321": "jav321",
+            "javbus": "javbus",
+            "javdb": "javdb",
+            "javlibrary": "javlibrary",
+            "kin8": "kin8",
+            "mgstage": "mgstage",
+            "minnano": "minnano",
+            "official": "official",
+            "prestige": "prestige",
+            "r18dev": "r18dev",
+            "theporndb": "theporndb",
+            "wikipedia": "wikipedia",
+            "xcity": "xcity",
+            "1pondo": "1pondo",
+            "caribbeancom": "caribbeancom",
+            "10musume": "10musume",
+            "pacopacomama": "pacopacomama",
+            "muramura": "muramura",
+            "heyzo": "heyzo"
+          },
+          "$": {
+            "options": {
+              "airav": "airav",
+              "avbase": "avbase",
+              "avsox": "avsox",
+              "c0930": "c0930",
+              "dahlia": "dahlia",
+              "dmm": "dmm",
+              "faleno": "faleno",
+              "fc2": "fc2",
+              "fc2club": "fc2club",
+              "fc2ppvdb": "fc2ppvdb",
+              "freejavbt": "freejavbt",
+              "getchu": "getchu",
+              "gfriends": "gfriends",
+              "giga": "giga",
+              "h0930": "h0930",
+              "h4610": "h4610",
+              "iqqtv": "iqqtv",
+              "jav321": "jav321",
+              "javbus": "javbus",
+              "javdb": "javdb",
+              "javlibrary": "javlibrary",
+              "kin8": "kin8",
+              "mgstage": "mgstage",
+              "minnano": "minnano",
+              "official": "official",
+              "prestige": "prestige",
+              "r18dev": "r18dev",
+              "theporndb": "theporndb",
+              "wikipedia": "wikipedia",
+              "xcity": "xcity",
+              "1pondo": "1pondo",
+              "caribbeancom": "caribbeancom",
+              "10musume": "10musume",
+              "pacopacomama": "pacopacomama",
+              "muramura": "muramura",
+              "heyzo": "heyzo"
+            }
+          },
           "sites": {
             "label": "",
             "options": {
@@ -468,6 +595,28 @@
         }
       }
     },
+    "media_server": {
+      "label": "媒体服务器",
+      "kind": {
+        "label": "类型",
+        "options": {
+          "emby": "Emby",
+          "jellyfin": "Jellyfin"
+        }
+      },
+      "url": {
+        "label": "地址",
+        "description": "服务器地址, 含协议、端口与可选子路径"
+      },
+      "api_key": {
+        "label": "API Key",
+        "description": "管理员 API Key"
+      },
+      "verify_tls": {
+        "label": "校验证书",
+        "description": "校验 HTTPS 证书; 自签名证书可关闭"
+      }
+    },
     "network": {
       "proxy": {
         "label": "代理",
@@ -487,12 +636,17 @@
       },
       "browser": {
         "label": "浏览器渲染",
+        "bsk_path": {
+          "label": "bsk 路径",
+          "description": "BrowserSkill CLI; 留空则从 PATH 查找; 桌面版需要填绝对路径"
+        },
         "backend": {
           "label": "浏览器后端",
           "options": {
             "off": "关闭",
             "patchright": "Patchright",
             "camoufox": "Camoufox",
+            "bsk": "BrowserSkill",
             "solver": "Solver 服务"
           }
         },
@@ -701,6 +855,14 @@
       "model": {
         "label": "模型"
       },
+      "retry_initial_s": {
+        "label": "重试退避起始 (秒)",
+        "description": "请求失败后首次等待时长; 此后每次翻倍, 直到上限"
+      },
+      "retry_max_s": {
+        "label": "重试退避上限 (秒)",
+        "description": "单次等待的上限; 重试本身不设次数上限, 由用户停止回合终止"
+      },
       "thinking": {
         "label": "默认思考强度",
         "description": "可在对话中修改",
@@ -839,6 +1001,10 @@
       "gfriends_repo": {
         "label": "gFriends 仓库",
         "description": "gFriends GitHub 仓库 URL"
+      },
+      "auto_push": {
+        "label": "自动推送",
+        "description": "演员刮削成功后自动推送到媒体服务器"
       }
     },
     "plugins": {
@@ -849,6 +1015,12 @@
       "config": {
         "label": "插件配置",
         "description": "由插件提供的配置项"
+      }
+    },
+    "semantic": {
+      "auto_maintain": {
+        "label": "自动维护",
+        "description": "图片变化后立即重算该条目的向量; 打开时模型常驻内存"
       }
     }
   }

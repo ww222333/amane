@@ -1,15 +1,33 @@
 {
+  "semantic": {
+    "toggle": "Semantic",
+    "back": "Back",
+    "placeholder": "Describe the picture, e.g. white shirt / lace / seaside",
+    "submit": "Search",
+    "kinds": {
+      "all": "All",
+      "cover": "Covers",
+      "still": "Stills"
+    },
+    "modelMissing": "The required model is missing. Submit a semantic index task and it will be downloaded automatically (about {{size}} MB).",
+    "unavailableTitle": "Semantic search unavailable",
+    "disabled": "Semantic search is not enabled on this instance.",
+    "noEmbeddings": "Image embeddings have not been created yet. Submit a semantic index task; depending on this machine and the number of images it may take from minutes to tens of minutes."
+  },
   "search": {
     "placeholder": "Search number, title…",
     "advanced": "Advanced search",
     "advancedHint": "Search each type and add filters",
     "facetPlaceholder": "Search…",
     "facetEmpty": "No matches",
+    "library": "Library",
+    "libraryAll": "All libraries",
     "hasFiles": "Linked files",
     "hasFilesAny": "Any",
     "hasFilesYes": "Has files",
     "hasFilesNo": "No files",
     "hasSubtitle": "Chinese subtitles",
+    "vr": "VR",
     "uncensored": "Uncensored",
     "mosaic": "Mosaic mark",
     "definition": "Resolution",
@@ -29,10 +47,10 @@
       "unknown": "Unknown"
     },
     "mosaics": {
-      "censored": "Censored",
-      "uncensored": "Uncensored mark",
+      "uncensored": "Uncensored",
       "cracked": "Cracked",
-      "leaked": "Leaked"
+      "leaked": "Leaked",
+      "censored": "Censored"
     }
   },
   "filePhase": {
@@ -51,7 +69,8 @@
     "actions": "Actions",
     "created": "Created",
     "updated": "Updated",
-    "fileCount": "Files"
+    "fileCount": "Files",
+    "random": "Random"
   },
   "actions": {
     "scrape": "Re-scrape",
@@ -72,6 +91,7 @@
       "release": "Release Date",
       "runtime": "Runtime",
       "score": "Score",
+      "vr": "VR",
       "series": "Series",
       "directors": "Directors",
       "actors": "Actors",
@@ -86,11 +106,6 @@
     "connections": "Related Files",
     "noFiles": "No related files",
     "openInLibrary": "Open in library",
-    "episodes": "Episodes",
-    "episodeCount": "{{count}} episodes",
-    "episodeUntitled": "Episode {{n}}",
-    "episodeHasFile": "Has file",
-    "episodeNoFile": "No file",
     "userTags": "User tags",
     "noUserTags": "No user tags yet",
     "selectUserTag": "Select or type a user tag…",
@@ -105,6 +120,10 @@
     "detachUserTag": "Remove from this title",
     "comments": "Comments",
     "commentPlaceholder": "Write a comment…",
+    "commentWrite": "Write",
+    "commentPreview": "Preview",
+    "commentPreviewEmpty": "Nothing to preview",
+    "commentMarkdownHint": "Markdown supported",
     "addComment": "Post comment",
     "editComment": "Edit comment",
     "commentEditedAt": "(edited {{time}})",
@@ -116,6 +135,7 @@
     "deleteCommentMessage": "This cannot be undone",
     "playTrailer": "Play trailer",
     "closeTrailer": "Close trailer",
+    "trailerFailed": "This trailer could not be played",
     "coverUnavailable": "Cover unavailable",
     "playback": "Playback",
     "playbackFailed": "This stream could not be played",
@@ -145,6 +165,9 @@
       "top": "Top",
       "width": "Width",
       "height": "Height",
+      "rotateLeft": "Rotate left 90°",
+      "rotateRight": "Rotate right 90°",
+      "resetRotation": "Reset",
       "confirm": "Crop & save",
       "needSelection": "Select a valid region first",
       "success": "Poster updated",
@@ -152,8 +175,16 @@
     },
     "playbackCopyTimestamp": "Copy timestamp",
     "playbackCopyLink": "Copy link to current time",
+    "playbackCommentTimestamp": "Post timestamp comment",
     "playbackCopied": "Copied to clipboard",
-    "playbackCopyFailed": "Copy failed"
+    "playbackCopyFailed": "Copy failed",
+    "playbackCommentPosted": "Timestamp comment posted",
+    "playbackCommentFailed": "Failed to post comment",
+    "episodes": "Episodes",
+    "episodeCount": "{{count}} episodes",
+    "episodeUntitled": "Episode {{n}}",
+    "episodeHasFile": "Has file",
+    "episodeNoFile": "No file"
   },
   "browse": {
     "title": "Browse",
@@ -203,7 +234,8 @@
   "view": {
     "grid": "Grid",
     "list": "List",
-    "cloud": "Cloud"
+    "cloud": "Cloud",
+    "reshuffle": "Shuffle"
   },
   "favorite": {
     "add": "Favorite",
@@ -275,8 +307,8 @@
       "title": "Crop photo",
       "success": "Photo updated"
     },
-    "genderHint": "When unknown, only generic sources are queried to avoid false matches. Some sources can fill this field automatically",
-    "genderUnknownHint": "Use when the gender cannot be determined; scraping only queries sites covering both",
+    "genderHint": "When unknown, generic sources are queried first, then sites for the learned gender. Some sources can fill this field automatically",
+    "genderUnknownHint": "Use when the gender cannot be determined; scraping queries sites covering both genders first, then sites for the learned gender",
     "aliasesHint": "Press Enter or comma to add; click × to remove",
     "setDisplayName": "Set as display name",
     "setDisplayNameBody": "Make \"{{alias}}\" the display name of \"{{name}}\"? \"{{name}}\" will be kept as an alias",
@@ -362,7 +394,23 @@
     "mergeConfirmBody": "Merge {{count}} sources into the target",
     "mergeConfirmBody_one": "Merge {{count}} source into the target",
     "mergeConfirmBody_other": "Merge {{count}} sources into the target",
-    "deleteFacetBody": "Remove \"{{name}}\" from all titles and add it to the drop list; later scrapes will drop it",
+    "mergeEntriesLead": "Merge {{count}} films into \"{{number}}\"",
+    "mergeEntriesLead_one": "Merge {{count}} film into \"{{number}}\"",
+    "mergeEntriesLead_other": "Merge {{count}} films into \"{{number}}\"",
+    "mergeEntriesKeep": "The target keeps its current fields",
+    "mergeEntriesRaw": "Scraped source snapshots of the other films are merged into the target",
+    "mergeEntriesLinks": "Comments, user tags and linked files move to the target",
+    "mergeEntriesDelete": "The other films are deleted",
+    "mergeEntriesRescrape": "Re-scrape after merge (re-aggregate fields by priority)",
+    "mergeActorLead": "Merge {{count}} actors into \"{{name}}\"",
+    "mergeActorLead_one": "Merge {{count}} actor into \"{{name}}\"",
+    "mergeActorLead_other": "Merge {{count}} actors into \"{{name}}\"",
+    "mergeActorAlias": "Source actor names become aliases of the target",
+    "mergeActorFill": "Person info fills the target's gaps",
+    "mergeActorTags": "Source actor user tags move to the target",
+    "mergeActorDelete": "Source actors are deleted",
+    "deleteFacetBody": "Remove \"{{name}}\" from all titles",
+    "deleteFacetAddRule": "Also add to the drop list so later scrapes skip it",
     "deleteUserTagBody": "Permanently delete user tag \"{{name}}\"? It will be removed from all titles",
     "rulesTitle": "Facet rules",
     "rulesHint": "Scrapes rename by alias and drop excluded names. Removing a rule does not change existing titles",
@@ -385,7 +433,17 @@
     "noChanges": "No changes",
     "changedCount_one": "{{count}} field(s) changed",
     "changedCount_other": "{{count}} field(s) changed",
-    "loadImages": "Load images"
+    "loadImages": "Load images",
+    "loadAllImages": "Load all images"
+  },
+  "lock": {
+    "manage": "Field Locks",
+    "all": "Lock All",
+    "clearAll": "Unlock All",
+    "locked": "Locked",
+    "unlocked": "Unlocked",
+    "toggleLocked": "Unlock field",
+    "toggleUnlocked": "Lock field"
   },
   "episodeCompare": {
     "title": "Compare episodes",
@@ -399,14 +457,5 @@
     "selected": "Selected",
     "apply": "Apply selected source",
     "applied": "Episodes updated from selected source"
-  },
-  "lock": {
-    "manage": "Field Locks",
-    "all": "Lock All",
-    "clearAll": "Unlock All",
-    "locked": "Locked",
-    "unlocked": "Unlocked",
-    "toggleLocked": "Unlock field",
-    "toggleUnlocked": "Lock field"
   }
 }

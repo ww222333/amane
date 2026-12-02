@@ -51,6 +51,7 @@
     "feeds": "Feeds",
     "feedSources": "Feed sources",
     "savedQueries": "Saved queries",
+    "manual": "User manual",
     "agent": "Amane",
     "groups": {
       "browse": "Browse",
@@ -72,10 +73,6 @@
   "language": {
     "zh-CN": "简体中文",
     "en": "English"
-  },
-  "form": {
-    "commaSeparated": "Comma-separated, e.g. MIDV, ABC-",
-    "oneValuePerLine": "One value per line"
   },
   "pagination": {
     "totalItems": "({{count}} total)",
@@ -175,5 +172,9 @@
     "description": "Rendering this page threw an uncaught exception; details below",
     "retry": "Retry",
     "switchServer": "Switch server"
+  },
+  "form": {
+    "commaSeparated": "Comma-separated, e.g. MIDV, ABC-",
+    "oneValuePerLine": "One value per line"
   }
 }

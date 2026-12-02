@@ -2,6 +2,7 @@
   "title": "Settings",
   "tabs": {
     "scraping": "Movie Scraping",
+    "media_server": "Media server",
     "actor_scraping": "Actor Scraping",
     "agent": "Agent",
     "network": "Network",
@@ -10,7 +11,8 @@
     "logging": "Logging",
     "sr": "Super Resolution",
     "llm": "LLM Translation",
-    "watermark": "Watermark"
+    "watermark": "Watermark",
+    "semantic": "Semantic Search"
   },
   "config": {
     "loadError": "Failed to load configuration"
@@ -26,7 +28,8 @@
     "webViewUnknown": "Unknown",
     "chromiumOutdated": "Chromium {{major}} is below the {{min}} this frontend needs. Update the system WebView, otherwise the layout and styles will be incomplete",
     "updateWebView": "Open the WebView store page",
-    "appVersion": "APP version"
+    "appVersion": "APP version",
+    "exitApp": "Exit app"
   },
   "fields": {
     "scraping": {
@@ -50,7 +53,7 @@
       },
       "crop_poster": {
         "label": "Crop Poster",
-        "description": "Auto-crop poster from the cover image"
+        "description": "Auto-crop a poster from the cover image, censored and uncensored only"
       },
       "poster_crop_skip_ratio": {
         "label": "Poster crop skip threshold",
@@ -89,6 +92,7 @@
             "airav": "airav",
             "avbase": "avbase",
             "avsox": "avsox",
+            "c0930": "c0930",
             "dahlia": "dahlia",
             "dmm": "dmm",
             "faleno": "faleno",
@@ -99,6 +103,8 @@
             "getchu": "getchu",
             "gfriends": "gfriends",
             "giga": "giga",
+            "h0930": "h0930",
+            "h4610": "h4610",
             "iqqtv": "iqqtv",
             "jav321": "jav321",
             "javbus": "javbus",
@@ -112,13 +118,20 @@
             "r18dev": "r18dev",
             "theporndb": "theporndb",
             "wikipedia": "wikipedia",
-            "xcity": "xcity"
+            "xcity": "xcity",
+            "1pondo": "1pondo",
+            "caribbeancom": "caribbeancom",
+            "10musume": "10musume",
+            "pacopacomama": "pacopacomama",
+            "muramura": "muramura",
+            "heyzo": "heyzo"
           },
           "$": {
             "options": {
               "airav": "airav",
               "avbase": "avbase",
               "avsox": "avsox",
+              "c0930": "c0930",
               "dahlia": "dahlia",
               "dmm": "dmm",
               "faleno": "faleno",
@@ -129,6 +142,8 @@
               "getchu": "getchu",
               "gfriends": "gfriends",
               "giga": "giga",
+              "h0930": "h0930",
+              "h4610": "h4610",
               "iqqtv": "iqqtv",
               "jav321": "jav321",
               "javbus": "javbus",
@@ -142,7 +157,13 @@
               "r18dev": "r18dev",
               "theporndb": "theporndb",
               "wikipedia": "wikipedia",
-              "xcity": "xcity"
+              "xcity": "xcity",
+              "1pondo": "1pondo",
+              "caribbeancom": "caribbeancom",
+              "10musume": "10musume",
+              "pacopacomama": "pacopacomama",
+              "muramura": "muramura",
+              "heyzo": "heyzo"
             }
           }
         }
@@ -172,6 +193,7 @@
             "airav": "airav",
             "avbase": "avbase",
             "avsox": "avsox",
+            "c0930": "c0930",
             "dahlia": "dahlia",
             "dmm": "dmm",
             "faleno": "faleno",
@@ -182,6 +204,8 @@
             "getchu": "getchu",
             "gfriends": "gfriends",
             "giga": "giga",
+            "h0930": "h0930",
+            "h4610": "h4610",
             "iqqtv": "iqqtv",
             "jav321": "jav321",
             "javbus": "javbus",
@@ -195,13 +219,20 @@
             "r18dev": "r18dev",
             "theporndb": "theporndb",
             "wikipedia": "wikipedia",
-            "xcity": "xcity"
+            "xcity": "xcity",
+            "1pondo": "1pondo",
+            "caribbeancom": "caribbeancom",
+            "10musume": "10musume",
+            "pacopacomama": "pacopacomama",
+            "muramura": "muramura",
+            "heyzo": "heyzo"
           },
           "$": {
             "options": {
               "airav": "airav",
               "avbase": "avbase",
               "avsox": "avsox",
+              "c0930": "c0930",
               "dahlia": "dahlia",
               "dmm": "dmm",
               "faleno": "faleno",
@@ -212,6 +243,8 @@
               "getchu": "getchu",
               "gfriends": "gfriends",
               "giga": "giga",
+              "h0930": "h0930",
+              "h4610": "h4610",
               "iqqtv": "iqqtv",
               "jav321": "jav321",
               "javbus": "javbus",
@@ -225,7 +258,13 @@
               "r18dev": "r18dev",
               "theporndb": "theporndb",
               "wikipedia": "wikipedia",
-              "xcity": "xcity"
+              "xcity": "xcity",
+              "1pondo": "1pondo",
+              "caribbeancom": "caribbeancom",
+              "10musume": "10musume",
+              "pacopacomama": "pacopacomama",
+              "muramura": "muramura",
+              "heyzo": "heyzo"
             }
           }
         }
@@ -265,6 +304,7 @@
           "airav": "airav",
           "avbase": "avbase",
           "avsox": "avsox",
+          "c0930": "c0930",
           "dahlia": "dahlia",
           "dmm": "dmm",
           "faleno": "faleno",
@@ -275,6 +315,8 @@
           "getchu": "getchu",
           "gfriends": "gfriends",
           "giga": "giga",
+          "h0930": "h0930",
+          "h4610": "h4610",
           "iqqtv": "iqqtv",
           "jav321": "jav321",
           "javbus": "javbus",
@@ -288,7 +330,13 @@
           "r18dev": "r18dev",
           "theporndb": "theporndb",
           "wikipedia": "wikipedia",
-          "xcity": "xcity"
+          "xcity": "xcity",
+          "1pondo": "1pondo",
+          "caribbeancom": "caribbeancom",
+          "10musume": "10musume",
+          "pacopacomama": "pacopacomama",
+          "muramura": "muramura",
+          "heyzo": "heyzo"
         },
         "$": {
           "base_url": {
@@ -318,6 +366,7 @@
               "off": "Off",
               "patchright": "Patchright",
               "camoufox": "Camoufox",
+              "bsk": "BrowserSkill",
               "solver": "Solver"
             }
           },
@@ -385,7 +434,7 @@
       },
       "content_routes": {
         "label": "Type Routes",
-        "description": "Sources, default priority, and custom number prefixes by content type",
+        "description": "Sources and default priority by content type",
         "options": {
           "censored": "Censored",
           "uncensored": "Uncensored",
@@ -398,6 +447,84 @@
           "unknown": "Unknown"
         },
         "$": {
+          "options": {
+            "airav": "airav",
+            "avbase": "avbase",
+            "avsox": "avsox",
+            "c0930": "c0930",
+            "dahlia": "dahlia",
+            "dmm": "dmm",
+            "faleno": "faleno",
+            "fc2": "fc2",
+            "fc2club": "fc2club",
+            "fc2ppvdb": "fc2ppvdb",
+            "freejavbt": "freejavbt",
+            "getchu": "getchu",
+            "gfriends": "gfriends",
+            "giga": "giga",
+            "h0930": "h0930",
+            "h4610": "h4610",
+            "iqqtv": "iqqtv",
+            "jav321": "jav321",
+            "javbus": "javbus",
+            "javdb": "javdb",
+            "javlibrary": "javlibrary",
+            "kin8": "kin8",
+            "mgstage": "mgstage",
+            "minnano": "minnano",
+            "official": "official",
+            "prestige": "prestige",
+            "r18dev": "r18dev",
+            "theporndb": "theporndb",
+            "wikipedia": "wikipedia",
+            "xcity": "xcity",
+            "1pondo": "1pondo",
+            "caribbeancom": "caribbeancom",
+            "10musume": "10musume",
+            "pacopacomama": "pacopacomama",
+            "muramura": "muramura",
+            "heyzo": "heyzo"
+          },
+          "$": {
+            "options": {
+              "airav": "airav",
+              "avbase": "avbase",
+              "avsox": "avsox",
+              "c0930": "c0930",
+              "dahlia": "dahlia",
+              "dmm": "dmm",
+              "faleno": "faleno",
+              "fc2": "fc2",
+              "fc2club": "fc2club",
+              "fc2ppvdb": "fc2ppvdb",
+              "freejavbt": "freejavbt",
+              "getchu": "getchu",
+              "gfriends": "gfriends",
+              "giga": "giga",
+              "h0930": "h0930",
+              "h4610": "h4610",
+              "iqqtv": "iqqtv",
+              "jav321": "jav321",
+              "javbus": "javbus",
+              "javdb": "javdb",
+              "javlibrary": "javlibrary",
+              "kin8": "kin8",
+              "mgstage": "mgstage",
+              "minnano": "minnano",
+              "official": "official",
+              "prestige": "prestige",
+              "r18dev": "r18dev",
+              "theporndb": "theporndb",
+              "wikipedia": "wikipedia",
+              "xcity": "xcity",
+              "1pondo": "1pondo",
+              "caribbeancom": "caribbeancom",
+              "10musume": "10musume",
+              "pacopacomama": "pacopacomama",
+              "muramura": "muramura",
+              "heyzo": "heyzo"
+            }
+          },
           "sites": {
             "label": "",
             "options": {
@@ -468,6 +595,28 @@
         }
       }
     },
+    "media_server": {
+      "label": "Media server",
+      "kind": {
+        "label": "Type",
+        "options": {
+          "emby": "Emby",
+          "jellyfin": "Jellyfin"
+        }
+      },
+      "url": {
+        "label": "URL",
+        "description": "Server address including scheme, port and optional subpath"
+      },
+      "api_key": {
+        "label": "API key",
+        "description": "Administrator API key"
+      },
+      "verify_tls": {
+        "label": "Verify certificate",
+        "description": "Verify HTTPS certificates; disable for self-signed"
+      }
+    },
     "network": {
       "proxy": {
         "label": "Proxy",
@@ -487,12 +636,17 @@
       },
       "browser": {
         "label": "Browser Rendering",
+        "bsk_path": {
+          "label": "bsk Path",
+          "description": "BrowserSkill CLI; leave empty to look up PATH; the desktop app needs an absolute path"
+        },
         "backend": {
           "label": "Browser backend",
           "options": {
             "off": "Off",
             "patchright": "Patchright",
             "camoufox": "Camoufox",
+            "bsk": "BrowserSkill",
             "solver": "Solver"
           }
         },
@@ -721,6 +875,14 @@
         "label": "Max requests per second",
         "description": "See the provider's docs; too high may trigger rate limiting"
       },
+      "retry_initial_s": {
+        "label": "Retry backoff start (s)",
+        "description": "First wait before resending a failed request; doubles each time up to the cap"
+      },
+      "retry_max_s": {
+        "label": "Retry backoff cap (s)",
+        "description": "Upper bound of a single wait; retries themselves are unlimited until the run is stopped"
+      },
       "sql_timeout_ms": {
         "label": "Query timeout (ms)",
         "description": "Default timeout for queries that run without approval; queries that exceed it need user approval"
@@ -839,6 +1001,10 @@
       "gfriends_repo": {
         "label": "gFriends Repository",
         "description": "gFriends GitHub repository URL"
+      },
+      "auto_push": {
+        "label": "Auto-push",
+        "description": "Push each actor to the media server after a successful scrape"
       }
     },
     "plugins": {
@@ -849,6 +1015,12 @@
       "config": {
         "label": "Plugin configuration",
         "description": "Configuration fields provided by the plugin"
+      }
+    },
+    "semantic": {
+      "auto_maintain": {
+        "label": "Auto-maintain",
+        "description": "Recompute an entry's vectors as soon as its images change; keeps the model resident"
       }
     }
   }

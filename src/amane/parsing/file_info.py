@@ -718,26 +718,24 @@ def _remove_escape_strings(filename: str, escape_strings: list[str]) -> str:
     return upper.replace("--", "-").strip("-_ .")
 
 
-# 季 / 集尾标: 命中则视为漫剧番号, 刮削用剥尾后的剧名.
-# 尾标后可再跟多碟标记 (S01E31-CD2), 一并剥掉.
-_EPISODE_TAIL_RE = re.compile(
+# 季 / 集标记: 命中则视为漫剧番号, 刮削用标记前的剧名.
+# 标记可在中间 (剧名.S01E02 - 分集标题) 或末尾 (含 S01E31-CD2 等多碟后缀).
+_EPISODE_MARK_RE = re.compile(
     r"(?i)[\s._\-]*(?:"
     r"s\d{1,2}\s*e\s*\d{1,4}"
     r"|e(?:p(?:isode)?)?\s*\d{1,4}"
     r"|第\s*\d{1,4}\s*[集话話期]"
     r"|全\s*\d{1,4}\s*集"
     r")"
-    r"(?:[\s._\-]*(?:CD|PART)\d{1,2}|-[AB1-9])?"
-    r"$"
 )
 
 
-def _strip_episode_tail(name: str) -> tuple[str, bool]:
-    """去掉季集尾标. 返回 (结果, 是否剥过); 剥空则视为未剥."""
+def _strip_episode_mark(name: str) -> tuple[str, bool]:
+    """去掉首个季集标记及其后内容. 返回 (结果, 是否剥过); 剥空则视为未剥."""
     s = (name or "").strip()
     if not s:
         return s, False
-    m = _EPISODE_TAIL_RE.search(s)
+    m = _EPISODE_MARK_RE.search(s)
     if m is None:
         return s, False
     stripped = s[: m.start()].strip(" ._-\t")
@@ -747,13 +745,13 @@ def _strip_episode_tail(name: str) -> tuple[str, bool]:
 
 
 def _try_manju(stem: str, escape: list[str]) -> tuple[str, ContentType] | None:
-    """带季集尾标的剧名 → (剥尾后的番号, manju); 否则 None."""
+    """带季集标记的剧名 → (标记前的番号, manju); 否则 None."""
     name = stem.strip()
     name = re.sub(r"[【(（\[].+?[]）)】]", "", name).strip("@. ")
     for string in escape:
         if string:
             name = re.sub(re.escape(string), "", name, flags=re.IGNORECASE)
-    stripped, had = _strip_episode_tail(name)
+    stripped, had = _strip_episode_mark(name)
     if not had:
         return None
     return stripped.strip("-_. "), ContentType.MANJU

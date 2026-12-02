@@ -185,7 +185,7 @@ CASES: list[object] = [
     _Case("/media/010115_01.mp4", number="010115_01", content_type=ContentType.UNCENSORED),
     _Case("/media/010115-001/video.mp4", number="010115-001", content_type=ContentType.UNCENSORED),
     _Case("/media/38-068.mp4", number="38-068", content_type=ContentType.UNKNOWN),
-    # 漫剧: 季集尾标 → 剥尾后的剧名; 季集写入 season/episode (不进 cd)
+    # 漫剧: 季集标记 → 标记前剧名; 季集写入 season/episode (不进 cd)
     _Case(
         "/media/高三爱情故事.S01E31.mp4",
         number="高三爱情故事",
@@ -219,6 +219,21 @@ CASES: list[object] = [
         season=1,
         episode=31,
         cd=2,
+    ),
+    # 季集标记在中间: 番号取标记前剧名
+    _Case(
+        "/media/妹妹的日常.S01E02 - 妹妹写小说.mp4",
+        number="妹妹的日常",
+        content_type=ContentType.MANJU,
+        season=1,
+        episode=2,
+    ),
+    _Case(
+        "/media/妹妹的日常.S01E13 - 月月篇-上.mp4",
+        number="妹妹的日常",
+        content_type=ContentType.MANJU,
+        season=1,
+        episode=13,
     ),
     _Case("/media/欧美/T38-068.mp4", number="T38-068", content_type=ContentType.WESTERN),
     _Case("/media/欧美/010115-001.mp4", number="010115-001", content_type=ContentType.WESTERN),
@@ -504,6 +519,7 @@ EXTRACT_NUMBER_CASES: list[tuple[str, str | None]] = [
     ("FC2 配信開始", None),
     ("just a movie title", None),
     ("高三爱情故事.S01E31", "高三爱情故事"),
+    ("妹妹的日常.S01E02 - 妹妹写小说", "妹妹的日常"),
 ]
 
 
@@ -630,10 +646,11 @@ def test_match_route_patterns_skips_invalid_regex() -> None:
 def test_parse_file_info_route_patterns_before_fallback() -> None:
     patterns = {ContentType.MANJU: [r"^(妹妹的日常)"]}
     path = "/media/妹妹的日常.S01E13 - 月月篇-上.mp4"
-    # 无识别路由: 内置 manju 要求尾标贴末尾, 本文件名回退为整段 stem
+    # 无识别路由: 内置 manju 已在首个季集标记处截断
     bare = parse_file_info(path)
-    assert bare.number == "妹妹的日常.S01E13 - 月月篇-上"
-    # 有识别路由: 提取剧名并归 manju
+    assert bare.number == "妹妹的日常"
+    assert bare.content_type is ContentType.MANJU
+    # 有识别路由: 同样得到剧名 (内置先于路由, 结果一致)
     routed = parse_file_info(path, route_patterns=patterns)
     assert routed.number == "妹妹的日常"
     assert routed.content_type is ContentType.MANJU

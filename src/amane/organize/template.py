@@ -13,9 +13,9 @@ from ..enums import ActorGender
 from ..parsing.file_info import (
     CONTENT_TYPE_VALUES,
     DEFINITION_VALUES,
-    MOSAIC_VALUES,
+    MOSAIC_NATURE_VALUES,
     FileInfo,
-    parse_file_info,
+    mosaic_nature,
     split_number,
 )
 from ..utils.path import is_any_descendant, is_descendant
@@ -51,6 +51,7 @@ TemplateVariables = TypedDict(
         "ext": str,
         "raw_dir": str,
         "raw_name": str,
+        "raw_relpath": str,
         "cd?": str,
         "season?": str,
         "episode?": str,
@@ -64,6 +65,8 @@ TemplateVariables = TypedDict(
         "link_dir": str,
         "link_name": str,
         "raw_srt_name": str,
+        "index": str,
+        "index_padded": str,
     },
 )
 PLACEHOLDERS: tuple[str, ...] = tuple(TemplateVariables.__annotations__)
@@ -71,7 +74,7 @@ PLACEHOLDERS: tuple[str, ...] = tuple(TemplateVariables.__annotations__)
 # 有闭合取值的占位符: 映射表的 key 必须是规范值, 否则写入 422. 未列入的占位符 (如 cd?) 不校验 key.
 PLACEHOLDER_MAP_KEYS: dict[str, tuple[str, ...]] = {
     "content_type": CONTENT_TYPE_VALUES,
-    "mosaic?": MOSAIC_VALUES,
+    "mosaic?": MOSAIC_NATURE_VALUES,
     "def?": DEFINITION_VALUES,
     "sub?": ("C",),
 }
@@ -278,22 +281,26 @@ def _lexical_abs(path: Path) -> Path:
     return Path(os.path.abspath(os.fspath(path)))  # noqa: PTH100
 
 
-def video_relpath(dest: Path, library_root: Path) -> str:
-    """视频必须在本库内; 返回相对库根目录的 POSIX 路径."""
-    dest_abs = _lexical_abs(dest)
-    root_abs = _lexical_abs(library_root)
-    try:
-        rel = dest_abs.relative_to(root_abs)
-    except ValueError as exc:
-        raise ValueError(f"视频目标路径 {dest_abs} 位于库根 {root_abs} 之外") from exc
-    return rel.as_posix()
+def _relpath_or_empty(path: Path | None, library_root: Path | None) -> str:
+    """路径相对库根目录的 POSIX 路径; 缺任一侧或不在库根之下时为空串.
 
-
-def _video_relpath_or_empty(dest: Path, library_root: Path) -> str:
+    按字面路径求相对, 不解析符号链接: 源在库内的符号链接目录下时仍保留源路径形式.
+    """
+    if path is None or library_root is None:
+        return ""
     try:
-        return video_relpath(dest, library_root)
+        rel = _lexical_abs(path).relative_to(_lexical_abs(library_root))
     except ValueError:
         return ""
+    return rel.as_posix() if rel.parts else ""
+
+
+def video_relpath(dest: Path, library_root: Path) -> str:
+    """视频必须在本库内; 返回相对库根目录的 POSIX 路径."""
+    rel = _relpath_or_empty(dest, library_root)
+    if not rel:
+        raise ValueError(f"视频目标路径 {_lexical_abs(dest)} 不在库根 {_lexical_abs(library_root)} 之下")
+    return rel
 
 
 def actress_names(actors: Sequence[str], genders: Mapping[str, ActorGender] | None = None) -> list[str]:
@@ -312,6 +319,7 @@ def _build_variables(
     file_info: FileInfo | None = None,
     cd: int | None = None,
     actor_genders: Mapping[str, ActorGender] | None = None,
+    library_root: Path | None = None,
 ) -> TemplateVariables:
     year = metadata.release[:4] if metadata.release and len(metadata.release) >= 4 else None
     actor = metadata.actors[0] if metadata.actors else None
@@ -343,17 +351,15 @@ def _build_variables(
         "ext": ext,
         "raw_dir": raw_dir,
         "raw_name": raw_name,
+        "raw_relpath": _relpath_or_empty(source_path, library_root),
         "cd?": str(cd) if cd is not None else "",
-        # 路径侧两位补零, 便于 Season 01 / S01E31 一类布局; 解析与 Episode 行仍存整型.
-        "season?": f"{season:02d}" if season is not None else "",
-        "episode?": f"{episode:02d}" if episode is not None else "",
+        "season?": str,
+        "episode?": str,
         "sub?": "C" if file_info is not None and file_info.has_subtitle else "",
-        "content_type": (
-            str(file_info.content_type)
-            if file_info is not None
-            else (str(parse_file_info(text=metadata.number).content_type) if metadata.number else "")
-        ),
-        "mosaic?": file_info.mosaic if file_info is not None and file_info.mosaic else "",
+        "content_type": str(metadata.content_type),
+        "mosaic?": str(nature)
+        if (nature := mosaic_nature(file_info.mosaic if file_info else None, metadata.content_type))
+        else "",
         "def?": file_info.definition if file_info is not None and file_info.definition else "",
         "video_dir": _UNKNOWN,
         "video_name": _UNKNOWN,
@@ -361,6 +367,8 @@ def _build_variables(
         "link_dir": _UNKNOWN,
         "link_name": _UNKNOWN,
         "raw_srt_name": _UNKNOWN,
+        "index": _UNKNOWN,
+        "index_padded": _UNKNOWN,
     }
 
 
@@ -386,19 +394,20 @@ class TemplateContext:
         file_info: FileInfo | None = None,
         cd: int | None = None,
         actor_genders: Mapping[str, ActorGender] | None = None,
+        library_root: Path | None = None,
     ) -> TemplateContext:
-        built = _build_variables(metadata, ext, source_path, file_info, cd, actor_genders)
+        built = _build_variables(metadata, ext, source_path, file_info, cd, actor_genders, library_root)
         variables = cast(dict[str, str], {**built})
         # {dir} 是 {raw_dir} 的别名, 不下发 schema.
         variables["dir"] = built["raw_dir"]
-        return cls(variables=variables)
+        return cls(variables=variables, library_root=library_root)
 
     def apply_video(self, dest: Path, library_root: Path) -> None:
         self.dest = dest
         self.library_root = library_root
         self.variables["video_dir"] = str(dest.parent)
         self.variables["video_name"] = dest.stem
-        self.variables["video_relpath"] = _video_relpath_or_empty(dest, library_root)
+        self.variables["video_relpath"] = _relpath_or_empty(dest, library_root)
 
     def apply_link(self, link: Path | None) -> None:
         if link is not None:

@@ -164,6 +164,7 @@ def resolve_paths(
         file_info=file_info,
         cd=cd,
         actor_genders=actor_genders,
+        library_root=base_path,
     )
 
     # 先渲染视频, 注入 `{video_*}` 后再渲染链接与刮削产物.

@@ -5,8 +5,7 @@ import { cropPosterFromThumbMutation } from "@/client/@tanstack/react-query.gen"
 import { ImageCropDialog } from "@/components/media/image-crop-dialog";
 import { useConfig } from "@/hooks/use-config";
 import { extractErrorMessage } from "@/lib/api-error";
-
-const DEFAULT_POSTER_RATIO = 0.7;
+import { DEFAULT_POSTER_RATIO } from "@/lib/media/poster-image";
 
 export interface PosterCropDialogProps {
   opened: boolean;
@@ -53,7 +52,9 @@ export function PosterCropDialog({
       defaultAspect={configRatio}
       initialAnchor="right"
       submitting={mutation.isPending}
-      onSubmit={(box) => mutation.mutate({ path: { metadata_id: metadataId }, body: box })}
+      onSubmit={(box, rotation) =>
+        mutation.mutate({ path: { metadata_id: metadataId }, body: { ...box, rotation } })
+      }
       labels={{
         title: t("detail.cropPoster.title"),
         confirm: t("detail.cropPoster.confirm"),
@@ -66,6 +67,9 @@ export function PosterCropDialog({
         width: t("detail.cropPoster.width"),
         height: t("detail.cropPoster.height"),
         cancel: t("common:actions.cancel"),
+        rotateLeft: t("detail.cropPoster.rotateLeft"),
+        rotateRight: t("detail.cropPoster.rotateRight"),
+        resetRotation: t("detail.cropPoster.resetRotation"),
       }}
     />
   );

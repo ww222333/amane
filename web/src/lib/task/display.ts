@@ -1,12 +1,15 @@
 import {
   type Icon,
   IconArrowsDiagonal,
+  IconCloudUpload,
   IconDatabase,
   IconEraser,
   IconFolder,
+  IconGauge,
   IconRefresh,
   IconRepeat,
   IconSearch,
+  IconSparkles,
   IconTrashX,
   IconUser,
   IconZoomExclamation,
@@ -35,6 +38,9 @@ export const TASK_ICONS: Record<TaskType, Icon> = exhaustiveRecord<TaskType>()({
   rescrape: IconRepeat,
   scan_invalid: IconZoomExclamation,
   delete: IconTrashX,
+  semantic_index: IconSparkles,
+  semantic_benchmark: IconGauge,
+  actor_push: IconCloudUpload,
 });
 
 const EMPTY_CHILD_STATUS: Required<TaskChildStatusCounts> = {
@@ -43,19 +49,6 @@ const EMPTY_CHILD_STATUS: Required<TaskChildStatusCounts> = {
   done: 0,
   failed: 0,
 };
-
-export function formatDuration(
-  startedAt: string | null | undefined,
-  finishedAt: string | null | undefined,
-): string | null {
-  if (!startedAt) return null;
-  const end = finishedAt ? new Date(finishedAt).getTime() : Date.now();
-  const seconds = Math.max(0, Math.round((end - new Date(startedAt).getTime()) / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return `${m}m ${s}s`;
-}
 
 export function statusColor(status: TaskStatus): string {
   switch (status) {

@@ -33,7 +33,8 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  clearActorPersonMutation,
+  batchClearActorPersonMutation,
+  batchSubmitTasksMutation,
   deleteFacetMutation,
   getActorOptions,
   getActorQueryKey,
@@ -41,7 +42,6 @@ import {
   listMetadataInfiniteOptions,
   listMetadataQueryKey,
   renameFacetMutation,
-  scrapeActorMutation,
   setActorLocksMutation,
   updateActorMutation,
 } from "@/client/@tanstack/react-query.gen";
@@ -60,14 +60,17 @@ import { extractErrorMessage } from "@/lib/api-error";
 import { confirm } from "@/lib/confirm";
 import { metaSearchForFacet } from "@/lib/facets";
 import { ageFromBirthday } from "@/lib/format-birthday";
-import { nextOffsetPageParam } from "@/lib/infinite-list";
-import { DEFAULT_METADATA_SORT_PREFERENCE, METADATA_SORT_OPTIONS } from "@/lib/media/browse";
+import { BROWSE_GC_TIME, GRID_PREFETCH_MARGIN, nextOffsetPageParam } from "@/lib/infinite-list";
+import { DEFAULT_METADATA_SORT_PREFERENCE, sortOptionsWithoutSeeded } from "@/lib/media/browse";
 import { proxyImageUrl } from "@/lib/utils";
 import { ProxyImage } from "@/components/media/proxy-image";
 import { useUIStore } from "@/stores/ui";
 
 const CHUNK = 30;
 const AVATAR_WIDTH = 240;
+
+/** 出演作品的排序项: 排除需要种子的项, 该页不生成种子. */
+const ACTOR_WORKS_SORT_OPTIONS = sortOptionsWithoutSeeded();
 
 /** 无图占位高度: 主图排队占位与无照片占位共用. */
 const NO_PHOTO_HEIGHT = 320;
@@ -121,6 +124,12 @@ function ActorDetailPage() {
   const [cropOpen, setCropOpen] = useState(false);
   const actorWorksSort = useUIStore((state) => state.actorWorksSort);
   const setActorWorksSort = useUIStore((state) => state.setActorWorksSort);
+  // 该页只服务过滤后的排序项: 存储里残留的其它值 (例如早先选中过的随机) 回落默认, 不发注定失败的请求.
+  const worksSort = ACTOR_WORKS_SORT_OPTIONS.some(
+    (option) => option.value === actorWorksSort.sort_by,
+  )
+    ? actorWorksSort
+    : DEFAULT_METADATA_SORT_PREFERENCE;
 
   const { data: actor, isLoading: actorLoading } = useQuery({
     ...getActorOptions({ path: { actor_id: id } }),
@@ -132,13 +141,14 @@ function ActorDetailPage() {
       query: {
         limit: CHUNK,
         actor_id: [id],
-        sort_by: actorWorksSort.sort_by,
-        order: actorWorksSort.order,
+        sort_by: worksSort.sort_by,
+        order: worksSort.order,
       },
     }),
     enabled: validId,
     initialPageParam: 0,
     getNextPageParam: nextOffsetPageParam,
+    gcTime: BROWSE_GC_TIME,
   });
 
   const invalidate = () => {
@@ -149,10 +159,14 @@ function ActorDetailPage() {
   };
 
   const scrapeMutation = useMutation({
-    ...scrapeActorMutation(),
-    onSuccess: () => {
-      notifications.show({ message: t("browse.scrapeQueued"), color: "blue" });
-      invalidate();
+    ...batchSubmitTasksMutation(),
+    onSuccess: (res) => {
+      if (res.submitted > 0) {
+        notifications.show({ message: t("browse.scrapeQueued"), color: "blue" });
+        invalidate();
+        return;
+      }
+      notifications.show({ message: t("common:toast.operationFailed"), color: "red" });
     },
     onError: (err) =>
       notifications.show({
@@ -191,10 +205,14 @@ function ActorDetailPage() {
   });
 
   const clearMutation = useMutation({
-    ...clearActorPersonMutation(),
-    onSuccess: () => {
-      notifications.show({ message: t("actors.clearPersonDone"), color: "blue" });
-      invalidate();
+    ...batchClearActorPersonMutation(),
+    onSuccess: (res) => {
+      if (res.cleared > 0) {
+        notifications.show({ message: t("actors.clearPersonDone"), color: "blue" });
+        invalidate();
+        return;
+      }
+      notifications.show({ message: t("common:toast.operationFailed"), color: "red" });
     },
     onError: (err) =>
       notifications.show({
@@ -301,7 +319,7 @@ function ActorDetailPage() {
       confirmLabel: t("actors.clearPerson"),
     });
     if (!ok) return;
-    clearMutation.mutate({ path: { actor_id: id } });
+    clearMutation.mutate({ body: { ids: [id] } });
   }
 
   async function handleSetDisplay(alias: string) {
@@ -363,8 +381,7 @@ function ActorDetailPage() {
           onApplyLocks={applyLocks}
           onScrape={(useCache) =>
             scrapeMutation.mutate({
-              path: { actor_id: id },
-              body: { use_cache: useCache },
+              body: { submissions: [{ type: "actor_scrape", actor_id: id, use_cache: useCache }] },
             })
           }
           onEdit={() => setEditOpen(true)}
@@ -382,12 +399,12 @@ function ActorDetailPage() {
           style={{ flex: "1 1 12rem" }}
         />
         <SortMenu
-          options={METADATA_SORT_OPTIONS.map((option) => ({
+          options={ACTOR_WORKS_SORT_OPTIONS.map((option) => ({
             value: option.value,
             label: t(option.labelKey),
           }))}
-          sortBy={actorWorksSort.sort_by}
-          order={actorWorksSort.order}
+          sortBy={worksSort.sort_by}
+          order={worksSort.order}
           defaultSortBy={DEFAULT_METADATA_SORT_PREFERENCE.sort_by}
           defaultOrder={DEFAULT_METADATA_SORT_PREFERENCE.order}
           onChange={(sortBy, order) => setActorWorksSort({ sort_by: sortBy, order })}
@@ -406,6 +423,8 @@ function ActorDetailPage() {
           hasNextPage={Boolean(hasNextPage)}
           isFetchingNextPage={isFetchingNextPage}
           fetchNextPage={() => void fetchNextPage()}
+          prefetchMargin={GRID_PREFETCH_MARGIN}
+          loadedCount={items.length}
           loadedLabel={t("common:pagination.loadedOfTotal", { loaded: items.length, total })}
         />
       )}

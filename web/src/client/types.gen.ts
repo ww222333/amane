@@ -5,6 +5,38 @@ export type ClientOptions = {
 };
 
 /**
+ * ActorClearPersonBatchRequest
+ *
+ * 批量清空人物档案并解除全部锁 (保留 ``name`` / ``gender``).
+ */
+export type ActorClearPersonBatchRequest = {
+    /**
+     * Ids
+     *
+     * 演员 ID 列表; 上限防 SQLite 绑定变量超限
+     */
+    ids: Array<number>;
+};
+
+/**
+ * ActorClearPersonBatchResponse
+ */
+export type ActorClearPersonBatchResponse = {
+    /**
+     * Cleared
+     *
+     * 清空的演员数
+     */
+    cleared: number;
+    /**
+     * Missing
+     *
+     * 不存在的演员 id 数
+     */
+    missing: number;
+};
+
+/**
  * ActorField
  *
  * 演员人物档案的可锁字段; 除 ``ALIASES`` 外取值与 Actor 列名同形.
@@ -17,6 +49,42 @@ export type ActorField = 'gender' | 'birthday' | 'birthplace' | 'height' | 'bust
  * 演员性别 - 用于展示与按站裁剪刮削源.
  */
 export type ActorGender = 'female' | 'male' | 'unknown';
+
+/**
+ * ActorGenderBatchRequest
+ *
+ * 批量把同一性别写给一组演员; 写入字段按 MANUAL 语义加锁.
+ */
+export type ActorGenderBatchRequest = {
+    /**
+     * Ids
+     *
+     * 演员 ID 列表; 上限防 SQLite 绑定变量超限
+     */
+    ids: Array<number>;
+    /**
+     * 统一写入的性别
+     */
+    gender: ActorGender;
+};
+
+/**
+ * ActorGenderBatchResponse
+ */
+export type ActorGenderBatchResponse = {
+    /**
+     * Updated
+     *
+     * 实际写入的演员数
+     */
+    updated: number;
+    /**
+     * Missing
+     *
+     * 不存在的演员 id 数
+     */
+    missing: number;
+};
 
 /**
  * ActorListResponse
@@ -44,6 +112,78 @@ export type ActorLocksRequest = {
      * 锁定的字段集合; 空集解除全部锁定
      */
     fields?: Array<ActorField>;
+};
+
+/**
+ * ActorPushResult
+ */
+export type ActorPushResult = {
+    /**
+     * Type
+     */
+    type?: 'actor_push';
+    /**
+     * Requested
+     */
+    requested: number;
+    /**
+     * Matched
+     */
+    matched: number;
+    /**
+     * Updated
+     */
+    updated: number;
+    /**
+     * Images
+     */
+    images: number;
+    /**
+     * Skipped
+     */
+    skipped: number;
+    /**
+     * Not Found
+     */
+    not_found: number;
+    /**
+     * No Image
+     */
+    no_image: number;
+    /**
+     * Missing
+     */
+    missing: number;
+    /**
+     * Failed
+     */
+    failed: number;
+    /**
+     * Failures
+     */
+    failures: Array<string>;
+};
+
+/**
+ * ActorPushSubmission
+ */
+export type ActorPushSubmission = {
+    /**
+     * Actor Ids
+     *
+     * 要推送的演员 ID; 空表示全部演员
+     */
+    actor_ids?: Array<number>;
+    /**
+     * Force
+     *
+     * 覆盖媒体服务器上已有的头像与人物字段
+     */
+    force?: boolean;
+    /**
+     * Type
+     */
+    type: 'actor_push';
 };
 
 /**
@@ -246,6 +386,12 @@ export type ActorScrapingConfig = {
      */
     auto_scrape?: boolean;
     /**
+     * Auto Push
+     *
+     * 演员刮削成功后自动将该演员推送到媒体服务器
+     */
+    auto_push?: boolean;
+    /**
      * Gfriends Repo
      *
      * gFriends GitHub 仓库 URL
@@ -386,6 +532,14 @@ export type AgentConfig = {
      */
     rate_limit?: number;
     /**
+     * Retry Initial S
+     */
+    retry_initial_s?: number;
+    /**
+     * Retry Max S
+     */
+    retry_max_s?: number;
+    /**
      * Sql Timeout Ms
      */
     sql_timeout_ms?: number;
@@ -511,7 +665,7 @@ export type AgentTraceResponse = {
     /**
      * Events
      */
-    events: Array<UserMessageRow | ReasoningDeltaRow | TextDeltaRow | ToolCallRow | ToolResultRow | RequestUsageRow | TurnUsageRow | ApprovalsRow | ErrorRow | CancelledRow>;
+    events: Array<UserMessageRow | ReasoningDeltaRow | TextDeltaRow | ToolCallRow | ToolResultRow | RequestUsageRow | TurnUsageRow | ApprovalsRow | RetriedRow | ErrorRow | CancelledRow>;
     /**
      * Turn Running
      */
@@ -586,15 +740,60 @@ export type BodyInstallPlugin = {
 };
 
 /**
+ * BrowserBackendItemResponse
+ *
+ * 一个后端的可用性.
+ *
+ * ``detail`` 是环境抛出的原文 (缺模块、缺 CLI、浏览器未连接、solver 应答错误), 界面原样展示;
+ * ``version`` 目前只有 bsk 有 (daemon 版本).
+ */
+export type BrowserBackendItemResponse = {
+    backend: BrowserBackendName;
+    /**
+     * Available
+     */
+    available: boolean;
+    /**
+     * Detail
+     */
+    detail?: string | null;
+    /**
+     * Version
+     */
+    version?: string | null;
+    /**
+     * Browsers
+     */
+    browsers?: Array<BrowserInstanceResponse>;
+};
+
+/**
  * BrowserBackendName
  */
-export type BrowserBackendName = 'off' | 'patchright' | 'camoufox' | 'solver';
+export type BrowserBackendName = 'off' | 'patchright' | 'camoufox' | 'bsk' | 'solver';
+
+/**
+ * BrowserBackendReportResponse
+ *
+ * ``selected`` 是当前生效的后端, 供界面标出「已选但不可用」这一种组合.
+ */
+export type BrowserBackendReportResponse = {
+    selected: BrowserBackendName;
+    /**
+     * Items
+     */
+    items?: Array<BrowserBackendItemResponse>;
+};
 
 /**
  * BrowserConfig
  */
 export type BrowserConfig = {
     backend?: BrowserBackendName;
+    /**
+     * Bsk Path
+     */
+    bsk_path?: string | null;
     /**
      * Timeout
      */
@@ -603,6 +802,30 @@ export type BrowserConfig = {
      * Solver Url
      */
     solver_url?: string;
+};
+
+/**
+ * BrowserInstanceResponse
+ *
+ * bsk 已连接的浏览器实例; 只用于展示, 选择实例属于后续能力.
+ */
+export type BrowserInstanceResponse = {
+    /**
+     * Instance Id
+     */
+    instance_id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Extension Version
+     */
+    extension_version?: string | null;
+    /**
+     * Unresponsive
+     */
+    unresponsive?: boolean;
 };
 
 /**
@@ -831,7 +1054,7 @@ export type ConnectivityStatus = 'ok' | 'failed' | 'skipped';
  * 单个内容类型的路由: 站点名单 + 可选自定义前缀.
  */
 export type ContentRouteEntry = {
-    sites?: Array<'airav' | 'avbase' | 'avsox' | 'dahlia' | 'dmm' | 'faleno' | 'fc2' | 'fc2club' | 'fc2ppvdb' | 'freejavbt' | 'getchu' | 'giga' | 'iqqtv' | 'jav321' | 'javbus' | 'javdb' | 'javlibrary' | 'kin8' | 'mgstage' | 'official' | 'prestige' | 'r18dev' | 'theporndb' | 'xcity'>;
+    sites?: Array<'10musume' | '1pondo' | 'airav' | 'avbase' | 'avsox' | 'c0930' | 'caribbeancom' | 'dahlia' | 'dmm' | 'faleno' | 'fc2' | 'fc2club' | 'fc2ppvdb' | 'freejavbt' | 'getchu' | 'giga' | 'h0930' | 'h4610' | 'heyzo' | 'iqqtv' | 'jav321' | 'javbus' | 'javdb' | 'javlibrary' | 'kin8' | 'mgstage' | 'muramura' | 'official' | 'pacopacomama' | 'prestige' | 'r18dev' | 'theporndb' | 'xcity'>;
     /**
      * 自定义前缀
      *
@@ -875,6 +1098,12 @@ export type CropAvatarRequest = {
      * 裁切框下边界 (不含)
      */
     bottom: number;
+    /**
+     * Rotation
+     *
+     * 裁切前顺时针旋转的角度 (仅 90° 整数倍); 90° / 270° 后宽高互换
+     */
+    rotation?: 0 | 90 | 180 | 270;
 };
 
 /**
@@ -907,6 +1136,12 @@ export type CropPosterRequest = {
      * 裁切框下边界 (不含)
      */
     bottom: number;
+    /**
+     * Rotation
+     *
+     * 裁切前顺时针旋转的角度 (仅 90° 整数倍); 90° / 270° 后宽高互换
+     */
+    rotation?: 0 | 90 | 180 | 270;
 };
 
 /**
@@ -1019,6 +1254,11 @@ export type DesktopResponse = {
  * 影片附属资源类型: 刮削写入 Resource, 整理时按库配置复制到库路径.
  */
 export type DownloadableResource = 'thumb' | 'poster' | 'extrafanart' | 'trailer';
+
+/**
+ * EmbeddingKind
+ */
+export type EmbeddingKind = 'cover' | 'still';
 
 /**
  * EpisodeResponse
@@ -1263,7 +1503,7 @@ export type FacetSortField = 'name' | 'count';
  *
  * summary.json / task report 的 reason 字段.
  */
-export type FailureReason = 'http_error' | 'api_error' | 'not_found' | 'rate_limited' | 'server_error' | 'timeout' | 'network' | 'cloudflare_challenge' | 'cloudflare_blocked' | 'ip_banned' | 'geo_restricted' | 'age_verification' | 'empty_response' | 'no_usable_metadata' | 'parse_error' | 'crawler_unavailable' | 'unexpected';
+export type FailureReason = 'http_error' | 'api_error' | 'not_found' | 'rate_limited' | 'server_error' | 'timeout' | 'network' | 'cloudflare_challenge' | 'cloudflare_blocked' | 'ip_banned' | 'geo_restricted' | 'age_verification' | 'login_required' | 'empty_response' | 'no_usable_metadata' | 'parse_error' | 'crawler_unavailable' | 'unexpected';
 
 /**
  * FeedCreateRequest
@@ -1615,13 +1855,17 @@ export type FileListResponse = {
 /**
  * FilePhaseSummary
  *
- * 关联文件相位聚合: 任一文件具备即亮; definition 取最高档.
+ * 条目相位聚合; 判定见 ``parsing/file_info.py::summarize_file_phases``, definition 取最高档.
  */
 export type FilePhaseSummary = {
     /**
      * Has Subtitle
      */
     has_subtitle?: boolean;
+    /**
+     * Censored
+     */
+    censored?: boolean;
     /**
      * Uncensored
      */
@@ -1674,10 +1918,12 @@ export type HealthResponse = {
  */
 export type HotSettings = {
     scraping?: ScrapingConfig;
+    media_server?: MediaServerConfig;
     actor_scraping?: ActorScrapingConfig;
     agent?: AgentConfig;
     network?: NetworkConfig;
     sr?: SrConfig;
+    semantic?: SemanticConfig;
     watermark?: WatermarkConfig;
     llm?: LlmConfig;
     r18?: R18Config;
@@ -2006,6 +2252,10 @@ export type LibraryCreateRequest = {
      */
     extrafanart_template?: string | null;
     /**
+     * Extrafanart Name Template
+     */
+    extrafanart_name_template?: string | null;
+    /**
      * Nfo Template
      */
     nfo_template?: string | null;
@@ -2154,6 +2404,10 @@ export type LibraryResponse = {
      */
     extrafanart_template?: string | null;
     /**
+     * Extrafanart Name Template
+     */
+    extrafanart_name_template?: string | null;
+    /**
      * Nfo Template
      */
     nfo_template?: string | null;
@@ -2277,6 +2531,10 @@ export type LibraryUpdateRequest = {
      */
     extrafanart_template?: string | null;
     /**
+     * Extrafanart Name Template
+     */
+    extrafanart_name_template?: string | null;
+    /**
      * Nfo Template
      */
     nfo_template?: string | null;
@@ -2365,6 +2623,38 @@ export type LoggingConfig = {
 export type Manufacturer = 'attackers' | 'befree' | 'bi' | 'bibian' | 'das' | 'ebody' | 'fitch' | 'hajime_kikaku' | 'honnaka' | 'hunter' | 'idea_pocket' | 'kawaii' | 'kirakira' | 'madonna' | 'miman' | 'mko_labo' | 'moodyz' | 'muku' | 'mvg' | 'nanpa_japan' | 'oppai' | 'opera' | 'premium_beauty' | 'rookie' | 's1' | 'tameikegoro' | 'tosatsu' | 'v' | 'wanz_factory';
 
 /**
+ * MediaBatchDeleteRequest
+ *
+ * 批量删除媒体文件记录; 不存在的 id 计入 missing.
+ */
+export type MediaBatchDeleteRequest = {
+    /**
+     * Ids
+     *
+     * MediaFile ID 列表; 上限防 SQLite 绑定变量超限
+     */
+    ids: Array<number>;
+};
+
+/**
+ * MediaBatchDeleteResponse
+ */
+export type MediaBatchDeleteResponse = {
+    /**
+     * Deleted
+     *
+     * 成功删除的数量
+     */
+    deleted: number;
+    /**
+     * Missing
+     *
+     * 不存在的 id 数量
+     */
+    missing: number;
+};
+
+/**
  * MediaFileResponse
  */
 export type MediaFileResponse = {
@@ -2403,6 +2693,14 @@ export type MediaFileResponse = {
     status: MediaFileStatus;
     content_type: ContentType;
     mosaic?: Mosaic | null;
+    /**
+     * Censored
+     */
+    censored?: boolean;
+    /**
+     * Uncensored
+     */
+    uncensored?: boolean;
     /**
      * Has Subtitle
      */
@@ -2468,6 +2766,38 @@ export type MediaListResponse = {
 };
 
 /**
+ * MediaServerConfig
+ *
+ * Emby / Jellyfin 人物推送. url 与 api_key 齐备才启用.
+ */
+export type MediaServerConfig = {
+    /**
+     * Kind
+     *
+     * 媒体服务器类型
+     */
+    kind?: 'emby' | 'jellyfin';
+    /**
+     * Url
+     *
+     * 服务器地址, 含协议、端口与可选子路径
+     */
+    url?: string | null;
+    /**
+     * Api Key
+     *
+     * 管理员 API Key
+     */
+    api_key?: string | null;
+    /**
+     * Verify Tls
+     *
+     * 校验 HTTPS 证书; 自签名证书可关闭
+     */
+    verify_tls?: boolean;
+};
+
+/**
  * MediaSortField
  */
 export type MediaSortField = 'number' | 'path' | 'status' | 'size' | 'created_at' | 'updated_at';
@@ -2502,6 +2832,12 @@ export type MetadataBatchDeleteResponse = {
      * 不存在的 id 数量
      */
     missing: number;
+    /**
+     * Skipped
+     *
+     * 请求内重复的 id 数量; 已去重
+     */
+    skipped?: number;
 };
 
 /**
@@ -2527,7 +2863,7 @@ export type MetadataBatchScrapeRequest = {
      */
     ids: Array<number>;
     /**
-     * 内容类型; None = 服务端推断 (挂载文件路径 → 番号模式)
+     * 内容类型; None = 用条目已落定的类型 (不重新推断)
      */
     content_type?: ContentType | null;
     /**
@@ -2554,6 +2890,12 @@ export type MetadataBatchScrapeResponse = {
      * 不存在的 id 数量
      */
     missing: number;
+    /**
+     * Skipped
+     *
+     * 请求内重复的 id 数量; 已去重
+     */
+    skipped?: number;
     /**
      * Task Ids
      *
@@ -2627,17 +2969,159 @@ export type MetadataDetailResponse = {
 export type MetadataField = 'title' | 'plot' | 'actors' | 'directors' | 'tags' | 'series' | 'release' | 'runtime' | 'publisher' | 'studio' | 'poster_urls' | 'thumb_urls' | 'trailer_urls' | 'extrafanart' | 'score';
 
 /**
+ * MetadataListItem
+ *
+ * 列表与语义检索的条目: 不含 raw / field_sources, 详情才返回全量.
+ */
+export type MetadataListItem = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Number
+     */
+    number: string;
+    content_type: ContentType;
+    /**
+     * Title
+     */
+    title?: string | null;
+    /**
+     * Actors
+     */
+    actors?: Array<string>;
+    /**
+     * Studio
+     */
+    studio?: string | null;
+    /**
+     * Publisher
+     */
+    publisher?: string | null;
+    /**
+     * Release
+     */
+    release?: string | null;
+    /**
+     * Runtime
+     */
+    runtime?: number | null;
+    /**
+     * Tags
+     */
+    tags?: Array<string>;
+    /**
+     * Series
+     */
+    series?: string | null;
+    /**
+     * Plot
+     */
+    plot?: string | null;
+    /**
+     * Directors
+     */
+    directors?: Array<string>;
+    /**
+     * Poster Url
+     */
+    poster_url?: string | null;
+    /**
+     * Thumb Url
+     */
+    thumb_url?: string | null;
+    /**
+     * Trailer Url
+     */
+    trailer_url?: string | null;
+    /**
+     * Extrafanart
+     */
+    extrafanart?: Array<string>;
+    /**
+     * Score
+     */
+    score?: number | null;
+    /**
+     * Vr
+     */
+    vr?: boolean;
+    /**
+     * Poster Urls
+     */
+    poster_urls?: Array<string>;
+    /**
+     * Thumb Urls
+     */
+    thumb_urls?: Array<string>;
+    /**
+     * Trailer Urls
+     */
+    trailer_urls?: Array<string>;
+    /**
+     * Extrafanart Urls
+     */
+    extrafanart_urls?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Scores
+     */
+    scores?: {
+        [key: string]: number;
+    };
+    /**
+     * External Ids
+     */
+    external_ids?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Source Urls
+     */
+    source_urls?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Locked Fields
+     */
+    locked_fields?: Array<MetadataField>;
+    /**
+     * Episode Count
+     */
+    episode_count?: number | null;
+    /**
+     * File Count
+     */
+    file_count?: number;
+    file_phase?: FilePhaseSummary;
+    /**
+     * Created At
+     */
+    created_at?: string | null;
+    /**
+     * Updated At
+     */
+    updated_at?: string | null;
+};
+
+/**
  * MetadataListResponse
  */
 export type MetadataListResponse = {
     /**
      * Items
      */
-    items: Array<MetadataResponse>;
+    items: Array<MetadataListItem>;
     /**
      * Total
      */
     total: number;
+    /**
+     * Semantic Hits
+     */
+    semantic_hits?: Array<SemanticHitInfo>;
 };
 
 /**
@@ -2652,6 +3136,30 @@ export type MetadataLocksRequest = {
      * 锁定的字段集合; 空集解除全部锁定
      */
     fields?: Array<MetadataField>;
+};
+
+/**
+ * MetadataMergeEntriesRequest
+ */
+export type MetadataMergeEntriesRequest = {
+    /**
+     * Target Id
+     *
+     * 合并目标 Metadata ID; 其字段与已有站点快照保持不变
+     */
+    target_id: number;
+    /**
+     * Source Ids
+     *
+     * 待合并的 Metadata ID 列表; 按顺序补入 raw 快照
+     */
+    source_ids: Array<number>;
+    /**
+     * Rescrape
+     *
+     * 合并后按当前优先级对目标番号入队 SCRAPE, 复用 raw 缓存重新聚合字段
+     */
+    rescrape?: boolean;
 };
 
 /**
@@ -2742,6 +3250,8 @@ export type MetadataPartial = {
 
 /**
  * MetadataResponse
+ *
+ * 详情与单条写接口的全量条目: 在列表项之上补 raw / field_sources.
  */
 export type MetadataResponse = {
     /**
@@ -2752,6 +3262,7 @@ export type MetadataResponse = {
      * Number
      */
     number: string;
+    content_type: ContentType;
     /**
      * Title
      */
@@ -2813,6 +3324,10 @@ export type MetadataResponse = {
      */
     score?: number | null;
     /**
+     * Vr
+     */
+    vr?: boolean;
+    /**
      * Poster Urls
      */
     poster_urls?: Array<string>;
@@ -2849,18 +3364,6 @@ export type MetadataResponse = {
         [key: string]: unknown;
     };
     /**
-     * Field Sources
-     */
-    field_sources?: {
-        [key: string]: unknown;
-    };
-    /**
-     * Raw
-     */
-    raw?: {
-        [key: string]: unknown;
-    };
-    /**
      * Locked Fields
      */
     locked_fields?: Array<MetadataField>;
@@ -2881,12 +3384,24 @@ export type MetadataResponse = {
      * Updated At
      */
     updated_at?: string | null;
+    /**
+     * Field Sources
+     */
+    field_sources?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Raw
+     */
+    raw?: {
+        [key: string]: unknown;
+    };
 };
 
 /**
  * MetadataSortField
  */
-export type MetadataSortField = 'number' | 'title' | 'studio' | 'release' | 'created_at' | 'updated_at' | 'file_count';
+export type MetadataSortField = 'number' | 'title' | 'studio' | 'release' | 'created_at' | 'updated_at' | 'file_count' | 'score' | 'random';
 
 /**
  * MetadataUserTagsRequest
@@ -2913,9 +3428,41 @@ export type MetadataUserTagsRequest = {
 };
 
 /**
- * Mosaic
+ * MetadataUserTagsResponse
  */
-export type Mosaic = 'censored' | 'uncensored' | 'cracked' | 'leaked';
+export type MetadataUserTagsResponse = {
+    /**
+     * Changed
+     *
+     * 至少一处挂载关系发生变更的条目数
+     */
+    changed: number;
+    /**
+     * Unchanged
+     *
+     * 已处于目标态、未修改的条目数
+     */
+    unchanged: number;
+    /**
+     * Missing
+     *
+     * 不存在的条目 id 数
+     */
+    missing: number;
+    /**
+     * Skipped
+     *
+     * 请求内重复的条目 id 数量; 已去重
+     */
+    skipped?: number;
+};
+
+/**
+ * Mosaic
+ *
+ * 马赛克标记; 有码是条目类型, 不在此列.
+ */
+export type Mosaic = 'uncensored' | 'cracked' | 'leaked';
 
 /**
  * MoveMode
@@ -2972,7 +3519,7 @@ export type NetworkConfig = {
 /**
  * OptionalPathTemplateDefaults
  *
- * 附属模板缺省 (Library 对应列为 None 时 ORGANIZE 使用).
+ * 附属模板缺省 (Library 对应列为 None 时 ORGANIZE 使用; 剧照文件名在写盘时按张数渲染).
  */
 export type OptionalPathTemplateDefaults = {
     /**
@@ -2991,6 +3538,10 @@ export type OptionalPathTemplateDefaults = {
      * Extrafanart Template
      */
     extrafanart_template: string;
+    /**
+     * Extrafanart Name Template
+     */
+    extrafanart_name_template: string;
     /**
      * Nfo Template
      */
@@ -3156,7 +3707,7 @@ export type PathTemplatePlaceholder = {
 /**
  * PathTemplateSchemaResponse
  *
- * 与 resolve_paths 同源.
+ * 与 ORGANIZE 实际使用的默认值同源; 路径模板由 resolve_paths 解析, 剧照文件名模板由写盘阶段渲染.
  */
 export type PathTemplateSchemaResponse = {
     /**
@@ -3692,9 +4243,71 @@ export type RescrapeSubmission = {
 export type RescrapeTarget = 'metadata' | 'actor';
 
 /**
+ * RetriedRow
+ *
+ * 一次失败请求的重试记录; 成功的那次不留行.
+ *
+ * 重试可能持续很久, 既不加行也不报错时页面只有转圈, 分不清是卡住还是在等.
+ */
+export type RetriedRow = {
+    /**
+     * Seq
+     */
+    seq?: number | null;
+    /**
+     * At
+     */
+    at?: string;
+    /**
+     * Type
+     */
+    type: 'retried';
+    /**
+     * Attempt
+     */
+    attempt: number;
+    /**
+     * Delay Ms
+     */
+    delay_ms: number;
+    /**
+     * Reason
+     */
+    reason: string;
+};
+
+/**
  * RoutineType
  */
-export type RoutineType = 'cleanup' | 'upscale' | 'r18_import' | 'rescrape';
+export type RoutineType = 'cleanup' | 'upscale' | 'r18_import' | 'rescrape' | 'semantic_index';
+
+/**
+ * RuntimePaths
+ *
+ * 智能体可直接读取的位置; 供它自行查日志 / 配置 / 数据库, 不为这些能力做接口.
+ */
+export type RuntimePaths = {
+    /**
+     * Data Dir
+     */
+    data_dir: string;
+    /**
+     * Log Dir
+     */
+    log_dir: string;
+    /**
+     * Db Path
+     */
+    db_path: string;
+    /**
+     * Config Path
+     */
+    config_path: string;
+    /**
+     * Env
+     */
+    env: Array<string>;
+};
 
 /**
  * SavedQueryBatchAction
@@ -3970,7 +4583,9 @@ export type ScheduleCreateRequest = {
         type: 'r18_import';
     } & R18ImportSubmission) | ({
         type: 'rescrape';
-    } & RescrapeSubmission);
+    } & RescrapeSubmission) | ({
+        type: 'semantic_index';
+    } & SemanticIndexSubmission);
 };
 
 /**
@@ -4015,7 +4630,9 @@ export type ScheduleResponse = {
         type: 'r18_import';
     } & R18ImportSubmission) | ({
         type: 'rescrape';
-    } & RescrapeSubmission);
+    } & RescrapeSubmission) | ({
+        type: 'semantic_index';
+    } & SemanticIndexSubmission);
     /**
      * Enabled
      */
@@ -4142,13 +4759,13 @@ export type ScrapingConfig = {
      * Field Priority
      */
     field_priority?: {
-        [key in MetadataField]?: Array<'airav' | 'avbase' | 'avsox' | 'dahlia' | 'dmm' | 'faleno' | 'fc2' | 'fc2club' | 'fc2ppvdb' | 'freejavbt' | 'getchu' | 'giga' | 'iqqtv' | 'jav321' | 'javbus' | 'javdb' | 'javlibrary' | 'kin8' | 'mgstage' | 'official' | 'prestige' | 'r18dev' | 'theporndb' | 'xcity'>;
+        [key in MetadataField]?: Array<'10musume' | '1pondo' | 'airav' | 'avbase' | 'avsox' | 'c0930' | 'caribbeancom' | 'dahlia' | 'dmm' | 'faleno' | 'fc2' | 'fc2club' | 'fc2ppvdb' | 'freejavbt' | 'getchu' | 'giga' | 'h0930' | 'h4610' | 'heyzo' | 'iqqtv' | 'jav321' | 'javbus' | 'javdb' | 'javlibrary' | 'kin8' | 'mgstage' | 'muramura' | 'official' | 'pacopacomama' | 'prestige' | 'r18dev' | 'theporndb' | 'xcity'>;
     };
     /**
      * Field Blacklist
      */
     field_blacklist?: {
-        [key in MetadataField]?: Array<'airav' | 'avbase' | 'avsox' | 'dahlia' | 'dmm' | 'faleno' | 'fc2' | 'fc2club' | 'fc2ppvdb' | 'freejavbt' | 'getchu' | 'giga' | 'iqqtv' | 'jav321' | 'javbus' | 'javdb' | 'javlibrary' | 'kin8' | 'mgstage' | 'official' | 'prestige' | 'r18dev' | 'theporndb' | 'xcity'>;
+        [key in MetadataField]?: Array<'10musume' | '1pondo' | 'airav' | 'avbase' | 'avsox' | 'c0930' | 'caribbeancom' | 'dahlia' | 'dmm' | 'faleno' | 'fc2' | 'fc2club' | 'fc2ppvdb' | 'freejavbt' | 'getchu' | 'giga' | 'h0930' | 'h4610' | 'heyzo' | 'iqqtv' | 'jav321' | 'javbus' | 'javdb' | 'javlibrary' | 'kin8' | 'mgstage' | 'muramura' | 'official' | 'pacopacomama' | 'prestige' | 'r18dev' | 'theporndb' | 'xcity'>;
     };
     /**
      * Field Language
@@ -4234,6 +4851,279 @@ export type SelectionSummaryResponse = {
 };
 
 /**
+ * SemanticBenchmarkResult
+ */
+export type SemanticBenchmarkResult = {
+    /**
+     * Type
+     */
+    type?: 'semantic_benchmark';
+    /**
+     * Backend
+     */
+    backend: string;
+    /**
+     * Model
+     */
+    model: string;
+    /**
+     * Images Per Second
+     */
+    images_per_second: number;
+    /**
+     * Query Ms
+     */
+    query_ms: number;
+    /**
+     * Load Ms
+     */
+    load_ms: number;
+    /**
+     * Samples
+     */
+    samples: number;
+    /**
+     * Measured At
+     */
+    measured_at: string;
+};
+
+/**
+ * SemanticBenchmarkSubmission
+ */
+export type SemanticBenchmarkSubmission = {
+    /**
+     * Type
+     */
+    type: 'semantic_benchmark';
+};
+
+/**
+ * SemanticConfig
+ *
+ * 封面与剧照语义检索. 模型身份由 ``semantic/models.py`` 的清单决定, 不随配置变化.
+ */
+export type SemanticConfig = {
+    /**
+     * Auto Maintain
+     *
+     * 条目图片变化后立即增量索引; 打开时视觉模型常驻
+     */
+    auto_maintain?: boolean;
+};
+
+/**
+ * SemanticDiagnosticsResponse
+ *
+ * 用户手册的诊断数据: 运行时状态、路径、占用与索引统计; 不触发下载或加载.
+ */
+export type SemanticDiagnosticsResponse = {
+    /**
+     * Enabled
+     */
+    enabled: boolean;
+    /**
+     * Backend
+     */
+    backend?: string | null;
+    /**
+     * Current Model
+     */
+    current_model?: string | null;
+    /**
+     * Current Model Label
+     */
+    current_model_label?: string | null;
+    /**
+     * Backend Label
+     */
+    backend_label?: string | null;
+    /**
+     * Text Loaded
+     */
+    text_loaded?: boolean;
+    /**
+     * Vision Loaded
+     */
+    vision_loaded?: boolean;
+    /**
+     * Search Ready
+     */
+    search_ready?: boolean;
+    /**
+     * Index Ready
+     */
+    index_ready?: boolean;
+    /**
+     * Download Size
+     */
+    download_size?: number;
+    /**
+     * Vision Size
+     */
+    vision_size?: number;
+    /**
+     * Text Size
+     */
+    text_size?: number;
+    /**
+     * Model Path
+     */
+    model_path?: string;
+    /**
+     * Model Bytes
+     */
+    model_bytes?: number;
+    /**
+     * Embeddings Path
+     */
+    embeddings_path?: string;
+    /**
+     * Embeddings Bytes
+     */
+    embeddings_bytes?: number;
+    /**
+     * Indexed Metadata
+     */
+    indexed_metadata?: number;
+    /**
+     * Indexed At
+     */
+    indexed_at?: string | null;
+    /**
+     * Models
+     */
+    models?: {
+        [key: string]: SemanticModelCounts;
+    };
+};
+
+/**
+ * SemanticHitInfo
+ *
+ * 语义检索的命中图片: 与列表项按 id 对应, 不扩展列表项模型本身.
+ */
+export type SemanticHitInfo = {
+    /**
+     * Id
+     */
+    id: number;
+    kind: EmbeddingKind;
+    /**
+     * Resource Url
+     */
+    resource_url: string;
+    /**
+     * Similarity
+     */
+    similarity: number;
+};
+
+/**
+ * SemanticIndexResult
+ */
+export type SemanticIndexResult = {
+    /**
+     * Type
+     */
+    type?: 'semantic_index';
+    /**
+     * Scanned
+     */
+    scanned: number;
+    /**
+     * Indexed
+     */
+    indexed: number;
+    /**
+     * Skipped
+     */
+    skipped: number;
+    /**
+     * Missing
+     */
+    missing: number;
+    /**
+     * Failed
+     */
+    failed: number;
+};
+
+/**
+ * SemanticIndexSubmission
+ */
+export type SemanticIndexSubmission = {
+    /**
+     * Type
+     */
+    type: 'semantic_index';
+    /**
+     * Limit
+     *
+     * 单次最多处理的条目数; 空表示全库
+     */
+    limit?: number | null;
+    /**
+     * Force
+     *
+     * 忽略未变化的跳过判据, 全部重算
+     */
+    force?: boolean;
+    /**
+     * Kinds
+     */
+    kinds?: Array<EmbeddingKind>;
+};
+
+/**
+ * SemanticModelCounts
+ *
+ * 单个模型的向量条数, 按来源拆分.
+ */
+export type SemanticModelCounts = {
+    /**
+     * Count
+     */
+    count: number;
+    /**
+     * Covers
+     */
+    covers: number;
+    /**
+     * Stills
+     */
+    stills: number;
+};
+
+/**
+ * SemanticStatusResponse
+ *
+ * 语义检索的轻量状态: 页面据此决定入口与提示, 不读取存储统计.
+ */
+export type SemanticStatusResponse = {
+    /**
+     * Enabled
+     */
+    enabled?: boolean;
+    /**
+     * Available
+     */
+    available?: boolean;
+    /**
+     * Search Ready
+     */
+    search_ready?: boolean;
+    /**
+     * Has Embeddings
+     */
+    has_embeddings?: boolean;
+    /**
+     * Download Size
+     */
+    download_size?: number;
+};
+
+/**
  * SiteConfig
  */
 export type SiteConfig = {
@@ -4284,7 +5174,7 @@ export type SiteConfig = {
  *
  * 爬虫站点名称 (影片与演员源共用).
  */
-export type SiteName = 'airav' | 'avbase' | 'avsox' | 'dahlia' | 'dmm' | 'faleno' | 'fc2' | 'fc2club' | 'fc2ppvdb' | 'freejavbt' | 'getchu' | 'gfriends' | 'giga' | 'iqqtv' | 'jav321' | 'javbus' | 'javdb' | 'javlibrary' | 'kin8' | 'mgstage' | 'minnano' | 'official' | 'prestige' | 'r18dev' | 'theporndb' | 'wikipedia' | 'xcity';
+export type SiteName = '10musume' | '1pondo' | 'airav' | 'avbase' | 'avsox' | 'c0930' | 'caribbeancom' | 'dahlia' | 'dmm' | 'faleno' | 'fc2' | 'fc2club' | 'fc2ppvdb' | 'freejavbt' | 'getchu' | 'gfriends' | 'giga' | 'h0930' | 'h4610' | 'heyzo' | 'iqqtv' | 'jav321' | 'javbus' | 'javdb' | 'javlibrary' | 'kin8' | 'mgstage' | 'minnano' | 'muramura' | 'official' | 'pacopacomama' | 'prestige' | 'r18dev' | 'theporndb' | 'wikipedia' | 'xcity';
 
 /**
  * SiteOutcomeKind
@@ -4478,6 +5368,40 @@ export type TaskBatchResponse = {
 };
 
 /**
+ * TaskBatchSubmitRequest
+ *
+ * 逐项与 ``POST /tasks`` 的 body 同形, 只是包成数组.
+ */
+export type TaskBatchSubmitRequest = {
+    /**
+     * Submissions
+     */
+    submissions: Array<RefreshSubmission | OrganizeSubmission | ScanInvalidSubmission | DeleteSubmission | ScrapeSubmission | CleanupSubmission | UpscaleSubmission | R18ImportSubmission | ActorScrapeSubmission | ActorPushSubmission | RescrapeSubmission | SemanticIndexSubmission | SemanticBenchmarkSubmission>;
+};
+
+/**
+ * TaskBatchSubmitResponse
+ */
+export type TaskBatchSubmitResponse = {
+    /**
+     * Submitted
+     */
+    submitted: number;
+    /**
+     * Missing
+     */
+    missing: number;
+    /**
+     * Skipped
+     */
+    skipped: number;
+    /**
+     * Task Ids
+     */
+    task_ids: Array<number>;
+};
+
+/**
  * TaskChildItem
  */
 export type TaskChildItem = {
@@ -4642,6 +5566,52 @@ export type TaskListResponse = {
 };
 
 /**
+ * TaskLogEntry
+ *
+ * 与 WebSocket LOG 事件同形; ``context`` 是原日志里未映射到固定字段的键.
+ */
+export type TaskLogEntry = {
+    /**
+     * Timestamp
+     */
+    timestamp?: string | null;
+    /**
+     * Level
+     */
+    level: string;
+    /**
+     * Source
+     */
+    source: string;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Context
+     */
+    context?: {
+        [key: string]: JsonValue;
+    };
+};
+
+/**
+ * TaskLogPage
+ */
+export type TaskLogPage = {
+    /**
+     * Entries
+     */
+    entries?: Array<TaskLogEntry>;
+    /**
+     * Truncated
+     *
+     * ``entries`` 之前还有未下发的行
+     */
+    truncated?: boolean;
+};
+
+/**
  * TaskResponse
  *
  * 详情: 额外带 payload 与按类型的 result.
@@ -4722,8 +5692,14 @@ export type TaskResponse = {
     } & R18ImportResult) | ({
         type: 'actor_scrape';
     } & ActorScrapeResult) | ({
+        type: 'actor_push';
+    } & ActorPushResult) | ({
         type: 'rescrape';
-    } & RescrapeResult) | null;
+    } & RescrapeResult) | ({
+        type: 'semantic_index';
+    } & SemanticIndexResult) | ({
+        type: 'semantic_benchmark';
+    } & SemanticBenchmarkResult) | null;
 };
 
 /**
@@ -4739,7 +5715,7 @@ export type TaskStatus = 'queued' | 'running' | 'done' | 'failed';
 /**
  * TaskType
  */
-export type TaskType = 'scrape' | 'organize' | 'refresh' | 'cleanup' | 'upscale' | 'r18_import' | 'actor_scrape' | 'rescrape' | 'scan_invalid' | 'delete';
+export type TaskType = 'scrape' | 'organize' | 'refresh' | 'cleanup' | 'upscale' | 'r18_import' | 'actor_scrape' | 'rescrape' | 'scan_invalid' | 'delete' | 'semantic_index' | 'semantic_benchmark' | 'actor_push';
 
 /**
  * TaskWorkerResponse
@@ -4780,6 +5756,18 @@ export type TextDeltaRow = {
 };
 
 /**
+ * ToolCallRequest
+ */
+export type ToolCallRequest = {
+    /**
+     * Args
+     */
+    args?: {
+        [key: string]: unknown;
+    };
+};
+
+/**
  * ToolCallRow
  *
  * 工具调用成形 (协议按增量传参, 这里已解析). 卡片的名字与参数由此行给出.
@@ -4812,6 +5800,47 @@ export type ToolCallRow = {
 };
 
 /**
+ * ToolCatalog
+ */
+export type ToolCatalog = {
+    /**
+     * Version
+     */
+    version: string;
+    paths: RuntimePaths;
+    /**
+     * Tools
+     */
+    tools: Array<ToolSummary>;
+};
+
+/**
+ * ToolDetail
+ *
+ * 单个工具的完整入参. 响应不声明返回 Schema, 调用方按实际响应体处理.
+ */
+export type ToolDetail = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Group
+     */
+    group: string;
+    /**
+     * Description
+     */
+    description: string;
+    /**
+     * Params
+     */
+    params: {
+        [key: string]: unknown;
+    };
+};
+
+/**
  * ToolResultRow
  *
  * 工具回执. 名字与参数在同 id 的 `ToolCallRow`, 故本行只带结果 (续批的回合不会再报调用名).
@@ -4834,6 +5863,30 @@ export type ToolResultRow = {
      */
     tool_call_id: string;
     result: JsonValue;
+};
+
+/**
+ * ToolSummary
+ *
+ * 目录索引里的一条: 够选工具, 不够直接构造复杂入参.
+ */
+export type ToolSummary = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Group
+     */
+    group: string;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Signature
+     */
+    signature: string;
 };
 
 /**
@@ -4988,6 +6041,10 @@ export type UserMessageRow = {
      * Text
      */
     text: string;
+    /**
+     * Message Id
+     */
+    message_id?: string | null;
 };
 
 /**
@@ -5183,6 +6240,22 @@ export type HealthCheckResponses = {
 };
 
 export type HealthCheckResponse = HealthCheckResponses[keyof HealthCheckResponses];
+
+export type GetAgentGuideData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/agent-guide';
+};
+
+export type GetAgentGuideResponses = {
+    /**
+     * Successful Response
+     */
+    200: string;
+};
+
+export type GetAgentGuideResponse = GetAgentGuideResponses[keyof GetAgentGuideResponses];
 
 export type GetConfigData = {
     body?: never;
@@ -5482,19 +6555,19 @@ export type ListMediaData = {
         /**
          * Uncensored
          *
-         * Filter by uncensored (mosaic marker or uncensored content type)
+         * Filter by uncensored (own marker or uncensored number content type)
          */
         uncensored?: boolean | null;
         /**
          * Definition
          *
-         * Filter by definition (8K/4K/1080p/…)
+         * Filter by definition (8K/4K/1440p/1080p/720p/480p; SD/HD aliases)
          */
         definition?: string | null;
         /**
          * Content Type
          *
-         * Filter by content type
+         * Filter by owning number content type
          */
         content_type?: ContentType | null;
         /**
@@ -5534,6 +6607,31 @@ export type ListMediaResponses = {
 };
 
 export type ListMediaResponse = ListMediaResponses[keyof ListMediaResponses];
+
+export type BatchDeleteMediaData = {
+    body: MediaBatchDeleteRequest;
+    path?: never;
+    query?: never;
+    url: '/api/media/batch/delete';
+};
+
+export type BatchDeleteMediaErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BatchDeleteMediaError = BatchDeleteMediaErrors[keyof BatchDeleteMediaErrors];
+
+export type BatchDeleteMediaResponses = {
+    /**
+     * Successful Response
+     */
+    200: MediaBatchDeleteResponse;
+};
+
+export type BatchDeleteMediaResponse = BatchDeleteMediaResponses[keyof BatchDeleteMediaResponses];
 
 export type DeleteMediaData = {
     body?: never;
@@ -5670,6 +6768,24 @@ export type ListMetadataData = {
          */
         order?: SortOrder;
         /**
+         * Semantic Query
+         *
+         * 按画面描述排序; 提供时忽略 sort_by / order
+         */
+        semantic_query?: string | null;
+        /**
+         * Semantic Kind
+         *
+         * 参与语义排序的图片来源
+         */
+        semantic_kind?: 'all' | 'cover' | 'still';
+        /**
+         * Seed
+         *
+         * sort_by=random 时的随机种子, 32 位无符号; 该排序必须提供
+         */
+        seed?: number | null;
+        /**
          * Actor Id
          *
          * Filter by actor facet id(s); AND
@@ -5712,6 +6828,12 @@ export type ListMetadataData = {
          */
         user_tag_id?: Array<number> | null;
         /**
+         * Library Id
+         *
+         * Filter by linked MediaFile library id(s); OR
+         */
+        library_id?: Array<number> | null;
+        /**
          * Has Files
          *
          * Filter by presence of linked MediaFile(s)
@@ -5724,6 +6846,12 @@ export type ListMetadataData = {
          */
         has_subtitle?: boolean | null;
         /**
+         * Vr
+         *
+         * Filter by VR marker (entry tag vocabulary)
+         */
+        vr?: boolean | null;
+        /**
          * Mosaic
          *
          * Filter by linked file mosaic marker
@@ -5732,19 +6860,19 @@ export type ListMetadataData = {
         /**
          * Uncensored
          *
-         * Filter by uncensored file (mosaic marker or uncensored content type)
+         * Filter by uncensored number (own content type or linked file marker)
          */
         uncensored?: boolean | null;
         /**
          * Definition
          *
-         * Filter by linked file definition (8K/4K/1080p/…)
+         * Filter by linked file definition (8K/4K/1440p/1080p/720p/480p; SD/HD aliases)
          */
         definition?: string | null;
         /**
          * Content Type
          *
-         * Filter by linked file content type
+         * Filter by number content type
          */
         content_type?: ContentType | null;
         /**
@@ -5845,10 +6973,35 @@ export type BatchMetadataUserTagsResponses = {
     /**
      * Successful Response
      */
-    200: UserTagLinksResponse;
+    200: MetadataUserTagsResponse;
 };
 
 export type BatchMetadataUserTagsResponse = BatchMetadataUserTagsResponses[keyof BatchMetadataUserTagsResponses];
+
+export type MergeMetadataEntriesData = {
+    body: MetadataMergeEntriesRequest;
+    path?: never;
+    query?: never;
+    url: '/api/metadata/merge-entries';
+};
+
+export type MergeMetadataEntriesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type MergeMetadataEntriesError = MergeMetadataEntriesErrors[keyof MergeMetadataEntriesErrors];
+
+export type MergeMetadataEntriesResponses = {
+    /**
+     * Successful Response
+     */
+    200: MetadataResponse;
+};
+
+export type MergeMetadataEntriesResponse = MergeMetadataEntriesResponses[keyof MergeMetadataEntriesResponses];
 
 export type DeleteMetadataData = {
     body?: never;
@@ -6059,6 +7212,22 @@ export type ApplyEpisodesFromSourceResponses = {
 };
 
 export type ApplyEpisodesFromSourceResponse = ApplyEpisodesFromSourceResponses[keyof ApplyEpisodesFromSourceResponses];
+
+export type BrowserBackendsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/network/browser';
+};
+
+export type BrowserBackendsResponses = {
+    /**
+     * Successful Response
+     */
+    200: BrowserBackendReportResponse;
+};
+
+export type BrowserBackendsResponse = BrowserBackendsResponses[keyof BrowserBackendsResponses];
 
 export type CheckConnectivityData = {
     /**
@@ -6782,6 +7951,56 @@ export type BatchActorUserTagsResponses = {
 
 export type BatchActorUserTagsResponse = BatchActorUserTagsResponses[keyof BatchActorUserTagsResponses];
 
+export type BatchActorGenderData = {
+    body: ActorGenderBatchRequest;
+    path?: never;
+    query?: never;
+    url: '/api/actors/batch/gender';
+};
+
+export type BatchActorGenderErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BatchActorGenderError = BatchActorGenderErrors[keyof BatchActorGenderErrors];
+
+export type BatchActorGenderResponses = {
+    /**
+     * Successful Response
+     */
+    200: ActorGenderBatchResponse;
+};
+
+export type BatchActorGenderResponse = BatchActorGenderResponses[keyof BatchActorGenderResponses];
+
+export type BatchClearActorPersonData = {
+    body: ActorClearPersonBatchRequest;
+    path?: never;
+    query?: never;
+    url: '/api/actors/batch/clear-person';
+};
+
+export type BatchClearActorPersonErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BatchClearActorPersonError = BatchClearActorPersonErrors[keyof BatchClearActorPersonErrors];
+
+export type BatchClearActorPersonResponses = {
+    /**
+     * Successful Response
+     */
+    200: ActorClearPersonBatchResponse;
+};
+
+export type BatchClearActorPersonResponse = BatchClearActorPersonResponses[keyof BatchClearActorPersonResponses];
+
 export type GetActorData = {
     body?: never;
     path: {
@@ -7138,7 +8357,12 @@ export type DeleteFacetData = {
          */
         facet_id: number;
     };
-    query?: never;
+    query?: {
+        /**
+         * Add Rule
+         */
+        add_rule?: boolean;
+    };
     url: '/api/facets/{kind}/{facet_id}';
 };
 
@@ -7972,7 +9196,7 @@ export type SubmitTaskData = {
     /**
      * Req
      */
-    body: RefreshSubmission | OrganizeSubmission | ScanInvalidSubmission | DeleteSubmission | ScrapeSubmission | CleanupSubmission | UpscaleSubmission | R18ImportSubmission | ActorScrapeSubmission | RescrapeSubmission;
+    body: RefreshSubmission | OrganizeSubmission | ScanInvalidSubmission | DeleteSubmission | ScrapeSubmission | CleanupSubmission | UpscaleSubmission | R18ImportSubmission | ActorScrapeSubmission | ActorPushSubmission | RescrapeSubmission | SemanticIndexSubmission | SemanticBenchmarkSubmission;
     path?: never;
     query?: never;
     url: '/api/tasks';
@@ -8128,6 +9352,31 @@ export type BatchTasksResponses = {
 
 export type BatchTasksResponse = BatchTasksResponses[keyof BatchTasksResponses];
 
+export type BatchSubmitTasksData = {
+    body: TaskBatchSubmitRequest;
+    path?: never;
+    query?: never;
+    url: '/api/tasks/batch/submit';
+};
+
+export type BatchSubmitTasksErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BatchSubmitTasksError = BatchSubmitTasksErrors[keyof BatchSubmitTasksErrors];
+
+export type BatchSubmitTasksResponses = {
+    /**
+     * Successful Response
+     */
+    202: TaskBatchSubmitResponse;
+};
+
+export type BatchSubmitTasksResponse = BatchSubmitTasksResponses[keyof BatchSubmitTasksResponses];
+
 export type GetTaskData = {
     body?: never;
     path: {
@@ -8157,6 +9406,43 @@ export type GetTaskResponses = {
 };
 
 export type GetTaskResponse = GetTaskResponses[keyof GetTaskResponses];
+
+export type GetTaskLogData = {
+    body?: never;
+    path: {
+        /**
+         * Task Id
+         */
+        task_id: number;
+    };
+    query?: {
+        /**
+         * Limit
+         *
+         * Max entries from the end of task.log
+         */
+        limit?: number;
+    };
+    url: '/api/tasks/{task_id}/log';
+};
+
+export type GetTaskLogErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetTaskLogError = GetTaskLogErrors[keyof GetTaskLogErrors];
+
+export type GetTaskLogResponses = {
+    /**
+     * Successful Response
+     */
+    200: TaskLogPage;
+};
+
+export type GetTaskLogResponse = GetTaskLogResponses[keyof GetTaskLogResponses];
 
 export type GetTaskRecordData = {
     body?: never;
@@ -8192,6 +9478,102 @@ export type GetTaskRecordResponses = {
      */
     200: unknown;
 };
+
+export type GetToolCatalogData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/tools';
+};
+
+export type GetToolCatalogResponses = {
+    /**
+     * Successful Response
+     */
+    200: ToolCatalog;
+};
+
+export type GetToolCatalogResponse = GetToolCatalogResponses[keyof GetToolCatalogResponses];
+
+export type GetToolDetailData = {
+    body?: never;
+    path: {
+        /**
+         * Name
+         */
+        name: string;
+    };
+    query?: never;
+    url: '/api/tools/{name}';
+};
+
+export type GetToolDetailErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetToolDetailError = GetToolDetailErrors[keyof GetToolDetailErrors];
+
+export type GetToolDetailResponses = {
+    /**
+     * Successful Response
+     */
+    200: ToolDetail;
+};
+
+export type GetToolDetailResponse = GetToolDetailResponses[keyof GetToolDetailResponses];
+
+export type CallToolData = {
+    body: ToolCallRequest;
+    path: {
+        /**
+         * Name
+         */
+        name: string;
+    };
+    query?: never;
+    url: '/api/tools/{name}';
+};
+
+export type CallToolErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CallToolError = CallToolErrors[keyof CallToolErrors];
+
+export type CallToolResponses = {
+    /**
+     * Response Call Tool
+     *
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type GetDbSchemaData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/db-schema';
+};
+
+export type GetDbSchemaResponses = {
+    /**
+     * Response Get Db Schema
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: string;
+    };
+};
+
+export type GetDbSchemaResponse = GetDbSchemaResponses[keyof GetDbSchemaResponses];
 
 export type GetPathTemplateSchemaData = {
     body?: never;
@@ -8806,3 +10188,51 @@ export type GetSavedQueryResultResponses = {
 };
 
 export type GetSavedQueryResultResponse = GetSavedQueryResultResponses[keyof GetSavedQueryResultResponses];
+
+export type SemanticStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/semantic/status';
+};
+
+export type SemanticStatusResponses = {
+    /**
+     * Successful Response
+     */
+    200: SemanticStatusResponse;
+};
+
+export type SemanticStatusResponse2 = SemanticStatusResponses[keyof SemanticStatusResponses];
+
+export type SemanticDiagnosticsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/semantic/diagnostics';
+};
+
+export type SemanticDiagnosticsResponses = {
+    /**
+     * Successful Response
+     */
+    200: SemanticDiagnosticsResponse;
+};
+
+export type SemanticDiagnosticsResponse2 = SemanticDiagnosticsResponses[keyof SemanticDiagnosticsResponses];
+
+export type ReleaseSemanticData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/semantic/release';
+};
+
+export type ReleaseSemanticResponses = {
+    /**
+     * Successful Response
+     */
+    200: SemanticStatusResponse;
+};
+
+export type ReleaseSemanticResponse = ReleaseSemanticResponses[keyof ReleaseSemanticResponses];

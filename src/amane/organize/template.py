@@ -14,7 +14,9 @@ from ..parsing.file_info import (
     CONTENT_TYPE_VALUES,
     DEFINITION_VALUES,
     MOSAIC_NATURE_VALUES,
+    ContentType,
     FileInfo,
+    infer_content_type,
     mosaic_nature,
     split_number,
 )
@@ -333,6 +335,17 @@ def _build_variables(
     season = file_info.season if file_info is not None else None
     episode = file_info.episode if file_info is not None else None
     prefix, suffix = split_number(metadata.number) if metadata.number else ("", "")
+    # Metadata.content_type 默认为 UNKNOWN: {content_type} 回退到文件或番号推断.
+    content_type = metadata.content_type
+    if content_type is ContentType.UNKNOWN:
+        if file_info is not None:
+            content_type = file_info.content_type
+        elif metadata.number:
+            content_type = infer_content_type(metadata.number)
+    # 马赛克继承只认落定的条目类型或本文件推断, 无文件时不把番号推断当成相位.
+    mosaic_type = metadata.content_type
+    if mosaic_type is ContentType.UNKNOWN and file_info is not None:
+        mosaic_type = file_info.content_type
 
     return {
         "number": metadata.number,
@@ -353,12 +366,12 @@ def _build_variables(
         "raw_name": raw_name,
         "raw_relpath": _relpath_or_empty(source_path, library_root),
         "cd?": str(cd) if cd is not None else "",
-        "season?": str,
-        "episode?": str,
+        "season?": f"{season:02d}" if season is not None else "",
+        "episode?": f"{episode:02d}" if episode is not None else "",
         "sub?": "C" if file_info is not None and file_info.has_subtitle else "",
-        "content_type": str(metadata.content_type),
+        "content_type": str(content_type),
         "mosaic?": str(nature)
-        if (nature := mosaic_nature(file_info.mosaic if file_info else None, metadata.content_type))
+        if (nature := mosaic_nature(file_info.mosaic if file_info else None, mosaic_type))
         else "",
         "def?": file_info.definition if file_info is not None and file_info.definition else "",
         "video_dir": _UNKNOWN,

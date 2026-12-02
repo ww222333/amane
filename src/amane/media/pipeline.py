@@ -25,13 +25,12 @@ from .images import (
     should_crop_poster,
     validate_crop_box,
 )
-from .resource_store import RESOURCE_URL_PREFIX, unscaled_size
+from .resource_store import AMANE_LOCAL_PREFIX, RESOURCE_URL_PREFIX, ResourceStore, unscaled_size
 
 if TYPE_CHECKING:
     from ..config import HotSettings, SrConfig
     from ..db.models import Resource
     from ..net.http import WebClient
-    from .resource_store import ResourceStore
 
 logger = structlog.get_logger()
 
@@ -49,9 +48,21 @@ def _internal_url(store: ResourceStore, locator_url: str) -> str:
     return f"{RESOURCE_URL_PREFIX}/{store.url_hash(locator_url)}"
 
 
-def _winner_first(urls: list[str], winner: str | None) -> list[str]:
-    """成功者前置, 其余候选 (下载失败与未尝试的) 保序留在尾部, 供来源恢复后重试."""
-    return ([winner] if winner else []) + [u for u in urls if u != winner]
+def _winner_first(urls: list[str], winner: str | None, store: ResourceStore | None = None) -> list[str]:
+    """成功者前置, 其余候选 (下载失败与未尝试的) 保序留在尾部, 供来源恢复后重试.
+
+    ``amane-local:`` 浏览器无法直接加载; 提供 ``store`` 时成功项改写为 ``/api/resources/{hash}``.
+    """
+    ordered = ([winner] if winner else []) + [u for u in urls if u != winner]
+    if store is None:
+        return ordered
+    out: list[str] = []
+    for url in ordered:
+        if url == winner and url.startswith(AMANE_LOCAL_PREFIX):
+            out.append(_internal_url(store, url))
+        else:
+            out.append(url)
+    return out
 
 
 async def _acquire_first(urls: list[str], store: ResourceStore, client: WebClient) -> tuple[str | None, Path | None]:
@@ -213,9 +224,9 @@ async def materialize_images(
                 await _maybe_upscale(store, crop_res, config, data_dir)
                 result_poster_urls = [_internal_url(store, crop_res.url)]
             else:
-                result_poster_urls = _winner_first(poster_urls, poster_winner)
+                result_poster_urls = _winner_first(poster_urls, poster_winner, store)
         else:
-            result_poster_urls = _winner_first(poster_urls, poster_winner)
+            result_poster_urls = _winner_first(poster_urls, poster_winner, store)
             if poster_winner:
                 res = await store.get_by_url(poster_winner)
                 if res:
@@ -233,8 +244,8 @@ async def materialize_images(
 
     out = MaterializedImages(
         poster_urls=result_poster_urls,
-        thumb_urls=_winner_first(thumb_urls, thumb_winner),
-        trailer_urls=_winner_first(trailer_urls, trailer_winner),
+        thumb_urls=_winner_first(thumb_urls, thumb_winner, store),
+        trailer_urls=_winner_first(trailer_urls, trailer_winner, store),
     )
     logger.debug(
         "images materialized",

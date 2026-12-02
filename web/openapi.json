@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Amane API",
-    "version": "1.0.21"
+    "version": "1.0.22"
   },
   "paths": {
     "/api/health": {
@@ -17146,17 +17146,6 @@
             ],
             "title": "Error"
           },
-          "log_file": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Log File"
-          },
           "retries": {
             "type": "integer",
             "title": "Retries",
@@ -17317,17 +17306,6 @@
               }
             ],
             "title": "Error"
-          },
-          "log_file": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Log File"
           },
           "retries": {
             "type": "integer",
@@ -17519,17 +17497,6 @@
               }
             ],
             "title": "Error"
-          },
-          "log_file": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Log File"
           },
           "retries": {
             "type": "integer",

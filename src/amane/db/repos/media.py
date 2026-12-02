@@ -108,6 +108,23 @@ class MediaRepoMixin(RepositoryMixinBase):
             return files
         return [f for f in files if nfc_path(f.path) not in disk]
 
+    async def list_media_files_by_number(self, number: str) -> list[MediaFile]:
+        """按番号查出全部 MediaFile; 大小写不敏感; 按 id 升序.
+
+        空白番号返回空列表. ``number`` 为 NULL 的行不命中.
+        """
+        text = number.strip()
+        if not text:
+            return []
+        async with self._session() as session:
+            stmt = (
+                select(MediaFile)
+                .where(col(MediaFile.number).collate("NOCASE") == text)
+                .order_by(col(MediaFile.id).asc())
+            )
+            result = await session.exec(stmt)
+            return list(result.all())
+
     async def list_media_files(
         self,
         status: Iterable[MediaFileStatus] | None = None,

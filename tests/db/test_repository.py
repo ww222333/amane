@@ -247,6 +247,17 @@ class TestMediaFileRepo:
         assert updated.mosaic is Mosaic.CRACKED
 
     @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_media_files_by_number_case_insensitive(self, repo: Repository):
+        a = await repo.create_media_file(library_id=1, path="/v/a.mp4", number="MIDV-123")
+        b = await repo.create_media_file(library_id=1, path="/v/b.mp4", number="midv-123")
+        await repo.create_media_file(library_id=1, path="/v/c.mp4", number="SSIS-456")
+        await repo.create_media_file(library_id=1, path="/v/d.mp4")
+        linked = await repo.list_media_files_by_number("Midv-123")
+        assert [f.id for f in linked] == [a.id, b.id]
+        assert await repo.list_media_files_by_number("  ") == []
+        assert await repo.list_media_files_by_number("NONE") == []
+
+    @pytest.mark.asyncio(loop_scope="function")
     async def test_list_media_files_phase_filters(self, repo: Repository):
         await repo.create_media_file(library_id=1, path="/v/MIDV-001-C.mp4")
         await repo.create_media_file(library_id=1, path="/v/MIDV-002-无码.mp4")

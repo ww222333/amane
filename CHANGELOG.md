@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.28
+
+### 修复
+
+- **发版前端构建**: 刮削任务详情内容类型文案键改为 `submit.scrape.content_type.*`, 修复 macOS / Docker / Windows 打包时的 TypeScript 校验失败
+
 ## v1.0.27
 
 ### 新功能

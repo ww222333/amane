@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.23
+
+### 修复
+
+- **发版 Docker `pnpm build`**: 内容路由站点文案补齐无码官网枚举; `MOSAICS` 与 OpenAPI `Mosaic` 对齐 (去掉 `censored`)
+
 ## v1.0.22
 
 ### 新功能

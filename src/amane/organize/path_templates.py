@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,7 +10,7 @@ from pydantic import AfterValidator
 
 from ..enums import ActorGender, LinkMode
 from ..parsing.file_info import FileInfo
-from ..utils.path import is_descendant
+from ..utils.path import is_descendant, path_key
 from .template import PLACEHOLDER_MAP_KEYS as PLACEHOLDER_MAP_KEYS
 from .template import PLACEHOLDERS as PLACEHOLDERS
 from .template import Parser, PathEngine, TemplateContext
@@ -32,6 +33,8 @@ class ResolvedPaths:
     tvshow_nfo: Path | None = None
     #: 漫剧单集 NFO; 影片整理可不使用.
     episode_nfo: Path | None = None
+    context: TemplateContext | None = None
+    """渲染剧照文件名需要的同一份取值 (含 ``{video_*}`` / ``{link_*}``); 手工构造时可为 None."""
 
 
 # 剧集尾标走 {season?}/{episode?}; 多碟仍走 {cd?}. 可选组在对应相位为空时整段省略.
@@ -40,6 +43,8 @@ THUMB_TEMPLATE_DEFAULT = "{link_dir}/thumb.jpg"
 POSTER_TEMPLATE_DEFAULT = "{link_dir}/poster.jpg"
 FANART_TEMPLATE_DEFAULT = "{link_dir}/fanart.jpg"
 EXTRAFANART_TEMPLATE_DEFAULT = "{link_dir}/extrafanart"
+EXTRAFANART_NAME_TEMPLATE_DEFAULT = "{index}.jpg"
+"""剧照文件名, 写盘时逐张渲染. 补零宽度取数量位数, 见 `render_extrafanart_names`."""
 # 媒体服务器按视频文件名匹配 NFO, 所以默认跟随 {video_name} (含 CD / 中字段).
 NFO_TEMPLATE_DEFAULT = "{link_dir}/{video_name}.nfo"
 # 漫剧: 剧级与分集分路径; 内容分别为 <tvshow> / <episodedetails>.
@@ -63,7 +68,77 @@ def validate_path_template(value: str) -> str:
     return value
 
 
+# 常规取值含目录分隔符的占位符: `{raw_relpath}` / `{video_relpath}` 在源文件与链接都不在本库时是空串,
+# 但按取值逐个判断不值得: 静态拒绝一条规则就够, 运行时检查兜住剩下的.
+_PATH_VALUED_PLACEHOLDERS = ("video_dir", "link_dir", "video_relpath", "raw_relpath")
+
+_INDEX_PLACEHOLDERS = ("index", "index_padded")
+_PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
+
+
+def _extrafanart_index_placeholder(template: str) -> str | None:
+    engine = PathEngine(template)
+    return next((name for name in _INDEX_PLACEHOLDERS if engine.uses(name)), None)
+
+
+def _unsupported_index_placeholder(template: str) -> str | None:
+    """带宽度写法的序号占位符 (`{index:02}`), 名字本身不是可用占位符."""
+    for body in _PLACEHOLDER_RE.findall(template):
+        name = body.partition("|")[0].strip()
+        if name.startswith("index") and name not in _INDEX_PLACEHOLDERS:
+            return name
+    return None
+
+
+def validate_extrafanart_name_template(value: str) -> str:
+    """剧照文件名必须落在目录内, 且带序号占位符; 否则多张剧照写成一个文件. 空串表示用默认值."""
+    if not value.strip():
+        return value
+    Parser(value).parse()
+    if "/" in value or "\\" in value:
+        raise ValueError("剧照文件名模板只能是文件名, 不能含目录分隔符")
+    unsupported = _unsupported_index_placeholder(value)
+    if unsupported is not None:
+        raise ValueError(
+            f"剧照文件名模板不支持 {{{unsupported}}}: 补零用 {{index_padded}}, 宽度按张数自动推断"
+        )
+    if _extrafanart_index_placeholder(value) is None:
+        raise ValueError("剧照文件名模板必须含 {index} 或 {index_padded}")
+    engine = PathEngine(value)
+    busy = next((name for name in _PATH_VALUED_PLACEHOLDERS if engine.uses(name)), None)
+    if busy is not None:
+        raise ValueError(f"剧照文件名模板不能使用 {{{busy}}}: 它的取值是路径, 写不出文件名")
+    return value
+
+
 PathTemplate = Annotated[str, AfterValidator(validate_path_template)]
+ExtrafanartNameTemplate = Annotated[str, AfterValidator(validate_extrafanart_name_template)]
+
+
+def render_extrafanart_names(template: str, context: TemplateContext | None, count: int) -> list[str]:
+    """按 1..count 渲染文件名; 宽度取数量位数, 同目录内字典序与序号一致.
+
+    宽度按本轮数量算, 数量跨位数时全部名字变宽, 旧名字成为孤儿.
+    结果不含目录: 由调用方拼到 ``ResolvedPaths.extrafanart_dir`` 下.
+    """
+    if count <= 0:
+        return []
+    if context is None:
+        raise ValueError("剧照文件名需要路径渲染上下文")
+    engine = PathEngine(template)
+    width = len(str(count))
+    names: list[str] = []
+    for index in range(1, count + 1):
+        variables = {**context.variables, "index": str(index), "index_padded": f"{index:0{width}d}"}
+        name = engine.render(TemplateContext.from_mapping(variables))
+        # 隐藏文件与无主干的名字媒体服务器不认, 分隔符会写到目录之外.
+        if not name or name.startswith(".") or "/" in name or "\\" in name:
+            raise ValueError(f"剧照文件名模板 {template!r} 渲染结果不是合法的文件名: {name!r}")
+        if name in names:
+            # 映射语法可以把不同序号映到同一个名字; 静默覆盖会让剧照少几张.
+            raise ValueError(f"剧照文件名模板 {template!r} 渲染出重复名字: {name!r} (第 {index} 张)")
+        names.append(name)
+    return names
 
 
 def render_path_template(template: str, variables: dict[str, str]) -> str:
@@ -93,6 +168,9 @@ def resolve_paths(
 
     # 先渲染视频, 注入 `{video_*}` 后再渲染链接与刮削产物.
     video = PathEngine(library.video_template).resolve(ctx, base_path, safe_dirs)
+    if path_key(video) == path_key(base_path):
+        # 空模板或唯一占位符取值落空时, 视频路径退化成库根目录; 后续会以与原因无关的错误失败, 或按库根名在库外落盘.
+        raise ValueError(f"视频模板解析为库根目录: {library.video_template!r}")
     ctx.apply_video(video, base_path)
     link = _resolve_link_path(library, ctx, base_path, safe_dirs)
     ctx.apply_link(link)
@@ -123,6 +201,7 @@ def resolve_paths(
         link=link,
         tvshow_nfo=tvshow_nfo,
         episode_nfo=episode_nfo,
+        context=ctx,
     )
 
 

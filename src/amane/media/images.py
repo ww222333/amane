@@ -1,27 +1,90 @@
-"""海报裁剪与封面角标. 判定函数只依赖尺寸与阈值, 无 I/O."""
+"""海报裁剪与封面角标. 裁切判定分为尺寸与内容类型两层."""
 
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Literal
 
 import structlog
-from PIL import Image
+from PIL import Image, ImageOps
 
 from ..enums import WatermarkCorner, WatermarkKind
-from ..parsing import FileInfo, Mosaic, file_shows_uncensored
+from ..parsing import ContentType, FileInfo, Mosaic, shows_uncensored
 from .watermarks import load_stamp
 
 logger = structlog.get_logger()
 
-# 标准 DVD 封面约 800x538, 海报为右侧约 379x538 (≈0.704); 默认取 0.7.
-_DEFAULT_POSTER_RATIO = 0.7
-_DEFAULT_JPEG_QUALITY = 95
+# 自动裁切假定封面是横版夹页: 右侧 height × poster_ratio 为竖版海报. 仅传统 JAV 类型符合;
+# 欧美与 FC2 的来源只给横版场景图, 国产 / 动漫 / 素人的封面不保证是夹页.
+_AUTO_CROP_CONTENT_TYPES: frozenset[ContentType] = frozenset({ContentType.CENSORED, ContentType.UNCENSORED})
 
 # 与自动右侧比 `0.7000` 共存于 op=crop.
 CROP_BOX_ARGS_PREFIX = "box:"
+# 派生键中附加的变换: 顺时针旋转.
+_CROP_ROTATION_TOKEN = "r"
+
+_EXIF_ORIENTATION_TAG = 0x0112
+# EXIF 方向 5-8 是转置类变换, 宽高互换.
+_SWAPPED_ORIENTATIONS = frozenset((5, 6, 7, 8))
+# 顺时针角度 → Pillow 的逆时针转置.
+_TRANSPOSE_BY_ROTATION: dict[int, Image.Transpose] = {
+    90: Image.Transpose.ROTATE_270,
+    180: Image.Transpose.ROTATE_180,
+    270: Image.Transpose.ROTATE_90,
+}
+
+# 裁切前施加的顺时针旋转, 仅 90° 整数倍: 走像素矩阵转置, 不重采样.
+CropRotation = Literal[0, 90, 180, 270]
 
 
-def format_crop_box_args(left: int, top: int, right: int, bottom: int) -> str:
-    return f"{CROP_BOX_ARGS_PREFIX}{left},{top},{right},{bottom}"
+def _save_jpeg(img: Image.Image, path: Path, quality: int) -> None:
+    """落盘为 JPEG, 格式由本函数决定而非路径后缀.
+
+    带 alpha 的源图不能直接存 JPEG: Pillow 按 ``.jpg`` 后缀选中 JPEG 编码器后拒绝
+    RGBA. 源图是下载来的, 调用方无法预判它是否为 RGBA, 故转码不交给调用方.
+    """
+    img.convert("RGB").save(path, format="JPEG", quality=quality)
+
+
+def format_crop_box_args(left: int, top: int, right: int, bottom: int, *, rotation: CropRotation = 0) -> str:
+    """派生键: 像素框 + 非 0 的旋转, 否则换角度会命中同一结果."""
+    args = f"{CROP_BOX_ARGS_PREFIX}{left},{top},{right},{bottom}"
+    if rotation:
+        args += f":{_CROP_ROTATION_TOKEN}{rotation}"
+    return args
+
+
+def rotated_size(size: tuple[int, int], rotation: CropRotation) -> tuple[int, int]:
+    """90° / 270° 旋转后的尺寸: 宽高互换."""
+    return (size[1], size[0]) if rotation in (90, 270) else size
+
+
+def _read_orientation(img: Image.Image) -> int:
+    """EXIF 方向标记; 缺失 / 非法按 1 (正常) 处理, 不因坏 EXIF 拒绝整张图."""
+    try:
+        value = img.getexif().get(_EXIF_ORIENTATION_TAG)
+    except Exception as e:
+        logger.debug("read exif orientation failed", error=str(e))
+        return 1
+    return value if isinstance(value, int) and 1 <= value <= 8 else 1
+
+
+def probe_oriented_size(path: Path) -> tuple[int, int] | None:
+    """EXIF 转正后的像素尺寸. 损坏 / 非图像返回 None."""
+    try:
+        with Image.open(path) as img:
+            orientation = _read_orientation(img)
+            width, height = img.size
+    except Exception as e:
+        logger.debug("probe_oriented_size failed", path=str(path), error=str(e))
+        return None
+    if orientation in _SWAPPED_ORIENTATIONS:
+        return (height, width)
+    return (width, height)
+
+
+def _apply_rotation(img: Image.Image, rotation: CropRotation) -> Image.Image:
+    method = _TRANSPOSE_BY_ROTATION.get(rotation)
+    return img.transpose(method) if method is not None else img
 
 
 def validate_crop_box(box: tuple[int, int, int, int], image_size: tuple[int, int]) -> bool:
@@ -43,9 +106,9 @@ def probe_size(path: Path) -> tuple[int, int] | None:
 
 
 def should_crop_poster(
-    thumb_size: tuple[int, int] | None, candidate_size: tuple[int, int] | None, *, skip_ratio: float = 0.9
+    thumb_size: tuple[int, int] | None, candidate_size: tuple[int, int] | None, *, skip_ratio: float
 ) -> bool:
-    """无 thumb 尺寸则 False. 无 poster 候选则 True.
+    """只依据尺寸与阈值判定. 无 thumb 尺寸则 False. 无 poster 候选则 True.
 
     候选已足够高 (b/h ≥ skip_ratio) 则不裁剪: 裁剪有错位风险.
     """
@@ -58,6 +121,11 @@ def should_crop_poster(
     if h <= 0 or b <= 0:
         return False
     return (b / h) < skip_ratio
+
+
+def allows_poster_crop(content_type: ContentType) -> bool:
+    """自动裁切只对封面为横版夹页的类型启用."""
+    return content_type in _AUTO_CROP_CONTENT_TYPES
 
 
 def needs_upscale(
@@ -79,8 +147,8 @@ def crop_poster(
     thumb_path: Path,
     poster_path: Path,
     *,
-    poster_ratio: float = _DEFAULT_POSTER_RATIO,
-    jpeg_quality: int = _DEFAULT_JPEG_QUALITY,
+    poster_ratio: float,
+    jpeg_quality: int,
 ) -> bool:
     """海报取封面右侧, 宽度 = height × poster_ratio."""
     try:
@@ -90,14 +158,14 @@ def crop_poster(
         target_w = int(h * poster_ratio)
         if target_w >= w:
             # 已足够窄, 整图作为海报.
-            img.save(poster_path, quality=jpeg_quality)
+            _save_jpeg(img, poster_path, jpeg_quality)
             return True
 
         # 从右侧裁剪.
         left = w - target_w
         cropped = img.crop((left, 0, w, h))
         poster_path.parent.mkdir(parents=True, exist_ok=True)
-        cropped.save(poster_path, quality=jpeg_quality)
+        _save_jpeg(cropped, poster_path, jpeg_quality)
         return True
     except Exception as e:
         logger.warning("poster crop failed", path=str(thumb_path), error=str(e))
@@ -109,30 +177,33 @@ def crop_box(
     dest_path: Path,
     box: tuple[int, int, int, int],
     *,
-    jpeg_quality: int = _DEFAULT_JPEG_QUALITY,
+    rotation: CropRotation = 0,
+    jpeg_quality: int,
 ) -> bool:
-    """框须落在图像范围内且面积为正 (见 ``validate_crop_box``)."""
+    """先按 EXIF 转正、再顺时针旋转, 最后裁切; 框相对旋转后的图像 (见 ``validate_crop_box``)."""
     try:
-        img = Image.open(src_path)
-        if not validate_crop_box(box, img.size):
-            logger.warning(
-                "crop box invalid",
-                path=str(src_path),
-                box=box,
-                size=img.size,
-            )
-            return False
-        cropped = img.crop(box)
-        dest_path.parent.mkdir(parents=True, exist_ok=True)
-        cropped.save(dest_path, quality=jpeg_quality)
+        with Image.open(src_path) as src:
+            orientation = _read_orientation(src)
+            img = ImageOps.exif_transpose(src) if orientation != 1 else src
+            img = _apply_rotation(img, rotation)
+            if not validate_crop_box(box, img.size):
+                logger.warning(
+                    "crop box invalid",
+                    path=str(src_path),
+                    box=box,
+                    rotation=rotation,
+                    size=img.size,
+                )
+                return False
+            cropped = img.crop(box)
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+            _save_jpeg(cropped, dest_path, jpeg_quality)
         return True
     except Exception as e:
         logger.warning("box crop failed", path=str(src_path), error=str(e))
         return False
 
 
-# 按图高缩放, 海报与封面同高时一样大.
-_DEFAULT_SCALE = 0.08
 _SCALE_MIN = 0.03
 _SCALE_MAX = 0.25
 _STAMP_MIN_HEIGHT = 16
@@ -231,9 +302,9 @@ def apply_cover_watermarks(
     uncensored: bool,
     mosaic: Mosaic | None,
     definition: str | None,
-    jpeg_quality: int = _DEFAULT_JPEG_QUALITY,
+    jpeg_quality: int,
     watermark_dir: Path | None = None,
-    scale: float = _DEFAULT_SCALE,
+    scale: float,
     corners: Mapping[WatermarkKind, WatermarkCorner] | None = None,
 ) -> bool:
     """叠到库路径封面/海报. 无标记或无图则不动. 不修改 Resource 原图."""
@@ -262,8 +333,7 @@ def apply_cover_watermarks(
         if not any(grouped.values()):
             return False
         _paste_stamps(img, grouped, pad=pad, gap=gap)
-        rgb = img.convert("RGB")
-        rgb.save(path, quality=jpeg_quality)
+        _save_jpeg(img, path, jpeg_quality)
         return True
     except Exception as e:
         logger.warning("cover watermark failed", path=str(path), error=str(e))
@@ -273,16 +343,18 @@ def apply_cover_watermarks(
 def apply_cover_watermarks_from_info(
     path: Path,
     info: FileInfo,
+    content_type: ContentType,
     *,
-    jpeg_quality: int = _DEFAULT_JPEG_QUALITY,
+    jpeg_quality: int,
     watermark_dir: Path | None = None,
-    scale: float = _DEFAULT_SCALE,
+    scale: float,
     corners: Mapping[WatermarkKind, WatermarkCorner] | None = None,
 ) -> bool:
+    """``content_type`` 是条目类型: 无码章与列表角标同用 ``parsing/file_info.py::shows_uncensored`` 的口径."""
     return apply_cover_watermarks(
         path,
         has_subtitle=info.has_subtitle,
-        uncensored=file_shows_uncensored(info.mosaic, info.content_type),
+        uncensored=shows_uncensored(info.mosaic, content_type),
         mosaic=info.mosaic,
         definition=info.definition,
         jpeg_quality=jpeg_quality,

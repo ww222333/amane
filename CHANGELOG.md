@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.26
+
+### 新功能
+
+- **内容路由识别正则**: `content_routes` 每项增加 `patterns` (设置「识别路由」); 内置番号规则未命中时用正则提取搜索番号并归属该类型站点链 (有捕获组取第一组; 非法正则拒写)
+
+### 修复
+
+- **同番号收尾**: 补齐 `Repository.list_media_files_by_number`, 修复刮削写库后关联兄弟文件时的 AttributeError
+
 ## v1.0.25
 
 ### 修复

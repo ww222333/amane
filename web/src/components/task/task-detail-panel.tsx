@@ -27,7 +27,8 @@ import type { TaskListItem } from "@/client/types.gen";
 import { HintedActionIcon } from "@/components/common/hinted-action-icon";
 import { TaskLogView } from "@/components/log/task-log-view";
 import { TaskResultPanel } from "@/components/task/task-result-panel";
-import { formatDuration, statusColor } from "@/lib/task/display";
+import { formatDuration } from "@/lib/format-duration";
+import { statusColor } from "@/lib/task/display";
 import { useProgressStore } from "@/stores/progress";
 
 export interface TaskNodeActions {
@@ -166,14 +167,12 @@ export function TaskDetailPanel({ task, linkKey, actions }: TaskDetailPanelProps
         </Text>
       ) : null}
 
-      {(task.status === "queued" || task.status === "running") && (
-        <div>
-          <Text size="sm" fw={600} mb={4}>
-            {t("detail.liveLogs")}
-          </Text>
-          <TaskLogView taskId={task.id} />
-        </div>
-      )}
+      <div>
+        <Text size="sm" fw={600} mb={4}>
+          {task.status === "running" ? t("detail.liveLogs") : t("detail.logs")}
+        </Text>
+        <TaskLogView taskId={task.id} />
+      </div>
 
       <Group gap="xs">
         {(task.status === "queued" || task.status === "running") && (

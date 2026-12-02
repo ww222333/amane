@@ -178,6 +178,24 @@ function inferMediaSource(
   return match?.source;
 }
 
+/** raw 存站点原分与满分, 库里的 `scores` 已归一到十分制. */
+function scoreLabel(value: unknown, scoreMax: unknown): string {
+  const text = formatValue(value);
+  return typeof scoreMax === "number" && scoreMax > 0 ? `${text}/${scoreMax}` : text;
+}
+
+/** 原分按满分换成十分制; 满分缺失时原样返回, 与后端口径一致. */
+function normalizeScore(value: unknown, scoreMax: unknown): number | undefined {
+  if (typeof value !== "number") return undefined;
+  return typeof scoreMax === "number" && scoreMax > 0 ? (value * 10) / scoreMax : value;
+}
+
+/** 结果列展示归一后的十分制; 没有选中来源时用库里已有的值. */
+function formatScore(entry: FieldEntry | undefined, fallback: number | null | undefined): string {
+  const value = entry ? normalizeScore(entry.value, entry.scoreMax) : fallback;
+  return value == null ? "—" : value.toFixed(2);
+}
+
 /** Infer score source from DB `scores` dict (first key = display priority). */
 function inferScoreSource(metadata: MetadataResponse, entries: FieldEntry[]): string | undefined {
   if (entries.length === 0) return undefined;
@@ -185,13 +203,16 @@ function inferScoreSource(metadata: MetadataResponse, entries: FieldEntry[]): st
   if (key != null && entries.some((e) => e.source === key)) return key;
   const current = metadata.score;
   if (current == null) return undefined;
-  const match = entries.find((e) => e.value === current);
+  // 库里是归一后的十分制, raw 是原量表, 换算后再比对.
+  const match = entries.find((e) => normalizeScore(e.value, e.scoreMax) === current);
   return match?.source;
 }
 
 interface FieldEntry {
   source: string;
   value: unknown;
+  /** 仅评分: raw 里的站点满分, 用于按原量表展示 */
+  scoreMax?: unknown;
 }
 
 interface MergeDialogProps {
@@ -211,6 +232,7 @@ export function MergeDialog({ metadata, opened, onClose, onMerged }: MergeDialog
     (): Record<string, string> => ({}),
     opened ? metadata.id : "closed",
   );
+  const [loadAll, setLoadAll] = useResettingState(() => false, opened ? metadata.id : "closed");
 
   const { textFields, mediaFields, scoreEntries, fieldData, originalSources, mediaSources } =
     useMemo(() => {
@@ -233,7 +255,7 @@ export function MergeDialog({ metadata, opened, onClose, onMerged }: MergeDialog
           } else if (field === SCORE_FIELD) {
             if (typeof val !== "number") continue;
             if (!byField[field]) byField[field] = [];
-            byField[field].push({ source: src, value: val });
+            byField[field].push({ source: src, value: val, scoreMax: srcData.score_max });
           }
         }
       }
@@ -375,10 +397,12 @@ export function MergeDialog({ metadata, opened, onClose, onMerged }: MergeDialog
                 {hasScore && (
                   <ResultTextRow
                     label={fieldLabel(SCORE_FIELD)}
-                    value={formatValue(
+                    value={formatScore(
+                      // 结果列是落库后的十分制, 不拼原量表.
                       effectiveScoreSource() != null
-                        ? scoreEntries.find((e) => e.source === effectiveScoreSource())?.value
-                        : metadata.score,
+                        ? scoreEntries.find((e) => e.source === effectiveScoreSource())
+                        : undefined,
+                      metadata.score,
                     )}
                     source={effectiveScoreSource()}
                     changed={SCORE_FIELD in selections}
@@ -401,6 +425,7 @@ export function MergeDialog({ metadata, opened, onClose, onMerged }: MergeDialog
                       urls={urls}
                       sourceBadge={effective ?? t("merge.current")}
                       changed={changed}
+                      loadAll={loadAll}
                       onRevert={() => revert(field)}
                       revertLabel={t("merge.revert")}
                     />
@@ -409,7 +434,21 @@ export function MergeDialog({ metadata, opened, onClose, onMerged }: MergeDialog
               </Stack>
             </Panel>
 
-            <Panel title="Compare">
+            <Panel
+              title="Compare"
+              trailing={
+                !loadAll && mediaFields.length > 0 ? (
+                  <Button
+                    variant="subtle"
+                    size="compact-xs"
+                    leftSection={<IconDownload size={14} />}
+                    onClick={() => setLoadAll(true)}
+                  >
+                    {t("merge.loadAllImages")}
+                  </Button>
+                ) : undefined
+              }
+            >
               <Stack gap="md">
                 {textFields.map((field) => {
                   const entries = fieldData[field];
@@ -482,7 +521,7 @@ export function MergeDialog({ metadata, opened, onClose, onMerged }: MergeDialog
                                 {g.sources.join(", ")}
                               </Text>
                               <Text size="sm" style={{ flex: 1, minWidth: 0 }}>
-                                {formatValue(g.value)}
+                                {scoreLabel(g.value, g.scoreMax)}
                               </Text>
                               {active && (
                                 <Badge size="xs" color="brand">
@@ -544,7 +583,7 @@ export function MergeDialog({ metadata, opened, onClose, onMerged }: MergeDialog
                                     </Badge>
                                   )}
                                 </Group>
-                                <MediaPreview field={field} urls={urls} />
+                                <MediaPreview field={field} urls={urls} loadAll={loadAll} />
                               </Stack>
                             </Paper>
                           );
@@ -703,6 +742,7 @@ function ResultMediaRow({
   urls,
   sourceBadge,
   changed,
+  loadAll,
   onRevert,
   revertLabel,
 }: {
@@ -711,6 +751,7 @@ function ResultMediaRow({
   urls: string[];
   sourceBadge: string;
   changed: boolean;
+  loadAll: boolean;
   onRevert: () => void;
   revertLabel: string;
 }) {
@@ -734,7 +775,7 @@ function ResultMediaRow({
           {changed && <ActionRevert onClick={onRevert} label={revertLabel} />}
         </Group>
       </Group>
-      <MediaPreview field={field} urls={urls} />
+      <MediaPreview field={field} urls={urls} loadAll={loadAll} />
     </Stack>
   );
 }
@@ -766,7 +807,16 @@ const PLACEHOLDER_MORE_STYLE: CSSProperties = {
 };
 
 /** Trailer URLs are video links - show as anchors; image fields load on demand into a thumb strip. */
-function MediaPreview({ field, urls }: { field: MediaField; urls: string[] }) {
+function MediaPreview({
+  field,
+  urls,
+  loadAll,
+}: {
+  field: MediaField;
+  urls: string[];
+  /** 面板头的一键加载; 为真时各行的占位块直接展开. */
+  loadAll: boolean;
+}) {
   const { t } = useTranslation("metadata");
   // 图片按需加载: 代理会下载上游原图并写入 Resource, 未被选中的站点快照不应因展开面板而回源.
   const [loaded, setLoaded] = useResettingState(() => false, urls.join("\n"));
@@ -797,7 +847,7 @@ function MediaPreview({ field, urls }: { field: MediaField; urls: string[] }) {
       </Stack>
     );
   }
-  if (!loaded) {
+  if (!loaded && !loadAll) {
     return (
       <MediaPlaceholder urls={urls} label={t("merge.loadImages")} onLoad={() => setLoaded(true)} />
     );
@@ -885,13 +935,15 @@ function ActionRevert({ onClick, label }: { onClick: () => void; label: string }
   );
 }
 
-function groupByValue(
-  entries: FieldEntry[],
-  currentSource: string | undefined,
-): Array<{ sources: string[]; value: unknown; isCurrent: boolean }> {
-  const groups: Array<{ sources: string[]; value: unknown; isCurrent: boolean }> = [];
+type ValueGroup = { sources: string[]; value: unknown; scoreMax?: unknown; isCurrent: boolean };
+
+function groupByValue(entries: FieldEntry[], currentSource: string | undefined): ValueGroup[] {
+  const groups: ValueGroup[] = [];
   for (const entry of entries) {
-    const existing = groups.find((g) => sameValue(g.value, entry.value));
+    // 评分同分不同量表不算同一取值, 否则一组里会混进两种满分.
+    const existing = groups.find(
+      (g) => sameValue(g.value, entry.value) && g.scoreMax === entry.scoreMax,
+    );
     if (existing) {
       existing.sources.push(entry.source);
       if (entry.source === currentSource) existing.isCurrent = true;
@@ -899,6 +951,7 @@ function groupByValue(
       groups.push({
         sources: [entry.source],
         value: entry.value,
+        scoreMax: entry.scoreMax,
         isCurrent: entry.source === currentSource,
       });
     }

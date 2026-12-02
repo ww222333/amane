@@ -21,6 +21,7 @@ from amane.agent.tools import TOOL_OK, AgentDeps, build_explore_toolset
 from amane.config import AgentConfig
 from amane.db.repository import Repository
 from amane.enums import MetadataField
+from amane.parsing import ContentType
 from tests.agent.support import ToolCallContext, cap_toolset, tool_fn
 
 
@@ -76,6 +77,48 @@ def test_metadata_ops_capability_tools() -> None:
     assert "delete_metadata" in names
     assert "enqueue_scrape" in names
     assert "batch_user_tags" in names
+    assert "set_metadata_locks" in names
+
+
+@pytest.mark.asyncio
+async def test_set_metadata_locks_releases_manual_lock(write_deps: AgentDeps) -> None:
+    """助理写入自动上锁, 因此必须有释放的口子: 空列表整体解锁."""
+    items, _total = await write_deps.repo.list_metadata(limit=10)
+    mid = items[0].id
+    assert mid is not None
+    assert (
+        await _tool_fn("update_metadata")(ToolCallContext(write_deps), metadata_id=mid, patch={"title": "x"}) == TOOL_OK
+    )
+
+    released = await _tool_fn("set_metadata_locks")(ToolCallContext(write_deps), metadata_id=mid, fields=[])
+    assert released == TOOL_OK
+    row = await write_deps.repo.get_metadata(mid)
+    assert row is not None and row.locked_fields == []
+
+    await _tool_fn("set_metadata_locks")(
+        ToolCallContext(write_deps), metadata_id=mid, fields=[MetadataField.TITLE, MetadataField.PLOT]
+    )
+    row = await write_deps.repo.get_metadata(mid)
+    assert row is not None and row.locked_fields == ["title", "plot"]
+
+    missing = await _tool_fn("set_metadata_locks")(ToolCallContext(write_deps), metadata_id=999999, fields=[])
+    assert "error" in missing
+
+
+@pytest.mark.asyncio
+async def test_enqueue_scrape_takes_entry_content_type(write_deps: AgentDeps) -> None:
+    """补刮的类型取条目列; 显式传入才覆盖 (硬编码有码会让无码条目走错路由)."""
+    meta = await write_deps.repo.upsert_metadata(number="HEYZO-1234")
+    assert meta.id is not None
+
+    out = await _tool_fn("enqueue_scrape")(ToolCallContext(write_deps), metadata_ids=[meta.id])
+    assert out == {"submitted": 1, "missing": 0}
+    await _tool_fn("enqueue_scrape")(
+        ToolCallContext(write_deps), metadata_ids=[meta.id], content_type=ContentType.CENSORED
+    )
+
+    tasks = await write_deps.repo.list_tasks()
+    assert sorted(task.payload["content_type"] for task in tasks) == ["censored", "uncensored"]
 
 
 @pytest.mark.asyncio

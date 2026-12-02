@@ -60,6 +60,6 @@
 
 ## 版本线
 
-本仓库 CHANGELOG 在上游发版条目之上另以 `v1.0.x` 记录独有能力. 已并入上游至 **0.20.0** (含自动整理、外挂字幕识别、分类收藏、按站点代理、指纹轮换、无效文件清理等), 同时保留本节所列 fork 能力.
+本仓库 CHANGELOG 在上游发版条目之上另以 `v1.0.x` 记录独有能力. 官方对照点: 共同祖先约 **0.20.0**; 分支 `merge/upstream-031-safe` 已合入上游 **0.20.1–0.31.0** 的**无冲突文件子集** (仅上游改动过的路径). 双边均改动的约 81 个文件、全部 Alembic migration、以及依赖双边文件的接线 (如 `organize/file.py` 对 `library.rules.POINTER_EXTENSIONS`、`aggregate/__init__.py` 对 `engine.LoadRules`、新站工厂注册) **尚未合入**, 留待冲突合并阶段. 本节所列 fork 能力仍全部保留.
 
-合并 `upstream/main` 后必须确认 Alembic 仅有一个 head, 再发版; 流程见 [database.md](database.md)「并入上游时的 revision 图」.
+合并 `upstream/main` 冲突区后必须确认 Alembic 仅有一个 head, 再发版; 流程见 [database.md](database.md)「并入上游时的 revision 图」.

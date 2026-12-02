@@ -4,19 +4,24 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast, get_type_hints
 
 import pytest
-from sqlmodel import select
+from sqlalchemy import update
+from sqlalchemy.pool import QueuePool
+from sqlmodel import col, select
 
 from amane.aggregate.actor import AggregatedActor
 from amane.db.models import (
     Actor,
     FacetKind,
+    FacetRule,
     FacetRuleAction,
+    MediaFile,
     MediaFileStatus,
     MediaSortField,
     Metadata,
     MetadataSortField,
     RoutineType,
     SortOrder,
+    Task,
     TaskSortField,
     TaskStatus,
     TaskType,
@@ -31,11 +36,13 @@ from amane.db.repo_types import (
     MetadataFields,
     WriteMode,
 )
+from amane.db.repos.facet_helpers import load_all_rules, load_rules_for_names
+from amane.db.repos.metadata import _merge_raw_snapshots
 from amane.enums import ActorField, ActorGender, LibraryAutomation, MetadataField
 from amane.organize.path_templates import VIDEO_TEMPLATE_DEFAULT
 from amane.parsing import ContentType, Mosaic
 from amane.utils.path import resolved_path
-from tests.helpers import assert_exhaustive_enum
+from tests.helpers import assert_exhaustive_enum, finish_task
 
 if TYPE_CHECKING:
     from amane.db.repository import Repository
@@ -53,8 +60,41 @@ def test_sort_field_map_exhaustive(sort_map, field_enum):
 
 
 def test_metadata_sort_field_map_covers_columns():
-    """FILE_COUNT 走关联计数表达式, 不进列映射; 其余排序字段必须有列."""
-    assert set(_METADATA_SORT_COLUMNS) == set(MetadataSortField) - {MetadataSortField.FILE_COUNT}
+    """FILE_COUNT / SCORE / RANDOM 走计算表达式, 不进列映射; 其余排序字段必须有列."""
+    assert set(_METADATA_SORT_COLUMNS) == set(MetadataSortField) - {
+        MetadataSortField.FILE_COUNT,
+        MetadataSortField.SCORE,
+        MetadataSortField.RANDOM,
+    }
+
+
+@pytest.mark.parametrize(
+    ("target", "sources", "expect"),
+    [
+        (
+            {"javdb": {"title": "target"}},
+            [{"javdb": {"title": "source"}, "dmm": {"title": "a"}}],
+            {"javdb": {"title": "target"}, "dmm": {"title": "a"}},
+        ),
+        (
+            {"javdb": {"title": "target"}},
+            [
+                {"shared": {"from": "a"}},
+                {"shared": {"from": "b"}, "extra": {"from": "b"}},
+            ],
+            {"javdb": {"title": "target"}, "shared": {"from": "a"}, "extra": {"from": "b"}},
+        ),
+        ({}, [], {}),
+        ({}, [{}], {}),
+    ],
+    ids=["target_wins", "first_source_wins", "both_empty", "empty_snapshot"],
+)
+def test_merge_raw_snapshots(
+    target: dict[str, dict[str, object]],
+    sources: list[dict[str, dict[str, object]]],
+    expect: dict[str, dict[str, object]],
+) -> None:
+    assert _merge_raw_snapshots(target, sources) == expect
 
 
 class TestMediaFileRepo:
@@ -67,7 +107,6 @@ class TestMediaFileRepo:
         fetched = await repo.get_media_file(media.id)
         assert fetched is not None
         assert fetched.path == "/video/ABC-123.mp4"
-        assert fetched.content_type is ContentType.CENSORED
         assert fetched.has_subtitle is False
 
     @pytest.mark.asyncio(loop_scope="function")
@@ -140,9 +179,9 @@ class TestMediaFileRepo:
     @pytest.mark.asyncio(loop_scope="function")
     async def test_get_valid_chunks_union(self, repo: Repository, monkeypatch: pytest.MonkeyPatch):
         """路径多于 SQL_IN_CHUNK_SIZE 时分批 IN, 并集完整、不含缺失路径."""
-        from amane.db.repos import media as media_mod
+        from amane.db.repos import base as repos_base
 
-        monkeypatch.setattr(media_mod, "SQL_IN_CHUNK_SIZE", 2)
+        monkeypatch.setattr(repos_base, "SQL_IN_CHUNK_SIZE", 2)
         paths = [f"/video/{i}.mp4" for i in range(5)]
         for path in paths:
             await repo.create_media_file(library_id=1, path=path)
@@ -190,21 +229,19 @@ class TestMediaFileRepo:
     @pytest.mark.asyncio(loop_scope="function")
     async def test_create_media_file_parses_phase_from_path(self, repo: Repository):
         media = await repo.create_media_file(library_id=1, path="/media/MIDV-123-UC-4K.mp4")
-        assert media.content_type is ContentType.CENSORED
         assert media.mosaic is Mosaic.CRACKED
         assert media.has_subtitle is True
         assert media.definition == "4K"
 
-        heyzo = await repo.create_media_file(library_id=1, path="/media/HEYZO-1234.mp4")
-        assert heyzo.content_type is ContentType.UNCENSORED
-        assert heyzo.mosaic is Mosaic.UNCENSORED
-        assert heyzo.has_subtitle is False
+        plain = await repo.create_media_file(library_id=1, path="/media/HEYZO-1234.mp4")
+        assert plain.mosaic is None
+        assert plain.has_subtitle is False
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_update_path_recomputes_phase(self, repo: Repository):
         media = await repo.create_media_file(library_id=1, path="/video/MIDV-123.mp4")
         assert media.id is not None
-        assert media.mosaic is Mosaic.CENSORED
+        assert media.mosaic is None
         updated = await repo.update_media_file(media.id, path="/video/MIDV-123-U.mp4")
         assert updated is not None
         assert updated.mosaic is Mosaic.CRACKED
@@ -219,12 +256,51 @@ class TestMediaFileRepo:
         subs = await repo.list_media_files(has_subtitle=True, limit=None)
         assert {f.path for f in subs} == {"/v/MIDV-001-C.mp4"}
         uncensored = await repo.list_media_files(uncensored=True, limit=None)
-        assert {f.path for f in uncensored} == {"/v/MIDV-002-无码.mp4", "/v/HEYZO-1234.mp4"}
+        assert {f.path for f in uncensored} == {"/v/MIDV-002-无码.mp4"}
         cracked = await repo.list_media_files(mosaic=Mosaic.CRACKED, limit=None)
         assert [f.path for f in cracked] == ["/v/MIDV-003-U.mp4"]
-        heyzo = await repo.list_media_files(content_type=ContentType.UNCENSORED, limit=None)
-        assert [f.path for f in heyzo] == ["/v/HEYZO-1234.mp4"]
-        assert await repo.count_media_files(uncensored=True) == 2
+        assert await repo.count_media_files(uncensored=True) == 1
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_media_files_uncensored_joins_entry_type(self, repo: Repository):
+        """无码按所属条目的类型判定, 与这一份文件有没有标记无关; 未绑定条目的文件只看自身标记."""
+        uncensored_entry = await repo.upsert_metadata(number="HEYZO-1234")
+        censored_entry = await repo.upsert_metadata(number="MIDV-123")
+        assert uncensored_entry.id is not None and censored_entry.id is not None
+        inherited = await repo.create_media_file(
+            library_id=1, path="/v/HEYZO-1234.mp4", metadata_id=uncensored_entry.id
+        )
+        cracked = await repo.create_media_file(
+            library_id=1, path="/v/HEYZO-1235-U.mp4", metadata_id=uncensored_entry.id
+        )
+        plain = await repo.create_media_file(library_id=1, path="/v/MIDV-123.mp4", metadata_id=censored_entry.id)
+        marked = await repo.create_media_file(library_id=1, path="/v/MIDV-124-无码.mp4", metadata_id=censored_entry.id)
+        orphan_marked = await repo.create_media_file(library_id=1, path="/v/PLAIN-1-无码.mp4")
+        orphan = await repo.create_media_file(library_id=1, path="/v/PLAIN-2.mp4")
+        assert inherited.id and cracked.id and plain.id and marked.id and orphan_marked.id and orphan.id
+
+        def paths(files: list[MediaFile]) -> set[str]:
+            return {f.path for f in files}
+
+        yes = paths(await repo.list_media_files(uncensored=True, limit=None))
+        no = paths(await repo.list_media_files(uncensored=False, limit=None))
+        assert yes == {"/v/HEYZO-1234.mp4", "/v/HEYZO-1235-U.mp4", "/v/MIDV-124-无码.mp4", "/v/PLAIN-1-无码.mp4"}
+        assert no == {"/v/MIDV-123.mp4", "/v/PLAIN-2.mp4"}
+        # 两侧互补: 没有一行同时落空 (mosaic 为空的行尤其容易被 NULL 语义漏掉)
+        assert yes | no == paths(await repo.list_media_files(limit=None))
+        assert yes & no == set()
+        assert (
+            await repo.count_media_files(uncensored=True) + await repo.count_media_files(uncensored=False)
+            == await repo.count_media_files()
+        )
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_content_types_by_metadata_ids_skips_missing(self, repo: Repository):
+        """不存在的 id 不报错也不落进结果: 调用方按"没有条目"回退到只看标记."""
+        meta = await repo.upsert_metadata(number="HEYZO-1234")
+        assert meta.id is not None
+        assert await repo.content_types_by_metadata_ids([meta.id, 9999]) == {meta.id: ContentType.UNCENSORED}
+        assert await repo.content_types_by_metadata_ids([]) == {}
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_has_subtitle_filter_unions_both_sources(self, repo: Repository):
@@ -270,6 +346,36 @@ class TestMediaFileRepo:
         assert items[0].number == "SUB-PLAIN"
 
     @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_metadata_vr_filter_reads_tags(self, repo: Repository):
+        """VR 判定只依据标签: 厂商前缀含 VR 的牌号 (MDVR) 与含 VR 字样的非 VR 番号 (SVR) 同样不命中."""
+        tagged = await repo.upsert_metadata(number="VR-001", tags=["VR専用", "単体作品"])
+        by_number = await repo.upsert_metadata(number="MDVR-123", tags=["単体作品"])
+        false_positive = await repo.upsert_metadata(number="SVR-123", tags=["ハイビジョン"])
+        assert (tagged.vr, by_number.vr, false_positive.vr) == (True, False, False)
+
+        items, total = await repo.list_metadata(vr=True, sort_by=MetadataSortField.NUMBER, order=SortOrder.ASC)
+        assert total == 1
+        assert [(m.number, m.vr) for m in items] == [("VR-001", True)]
+        items, total = await repo.list_metadata(vr=False, sort_by=MetadataSortField.NUMBER, order=SortOrder.ASC)
+        assert total == 2
+        assert [m.number for m in items] == ["MDVR-123", "SVR-123"]
+        items, total = await repo.list_metadata(sort_by=MetadataSortField.NUMBER, order=SortOrder.ASC)
+        assert total == 3
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_metadata_vr_follows_tag_rewrite(self, repo: Repository):
+        """标签重命名后判定随之变化: 谓词现算, 没有物化列需要回填."""
+        meta = await repo.upsert_metadata(number="VR-002", tags=["バーチャル"])
+        assert meta.vr is False
+
+        tag_id = (await repo.list_facets(FacetKind.TAG, search="バーチャル"))[0][0].id
+        await repo.rename_facet(FacetKind.TAG, tag_id, "VR")
+
+        items, total = await repo.list_metadata(vr=True, sort_by=MetadataSortField.NUMBER, order=SortOrder.ASC)
+        assert total == 1
+        assert [m.number for m in items] == ["VR-002"]
+
+    @pytest.mark.asyncio(loop_scope="function")
     async def test_update_media_file_not_found(self, repo: Repository):
         result = await repo.update_media_file(9999, path="/x.mp4")
         assert result is None
@@ -305,9 +411,9 @@ class TestMediaFileRepo:
     @pytest.mark.asyncio(loop_scope="function")
     async def test_list_media_files_ids_chunks(self, repo: Repository, monkeypatch: pytest.MonkeyPatch):
         """ids 多于 SQL_IN_CHUNK_SIZE 且 limit None 时分批 IN, 并集完整."""
-        from amane.db.repos import media as media_mod
+        from amane.db.repos import base as repos_base
 
-        monkeypatch.setattr(media_mod, "SQL_IN_CHUNK_SIZE", 2)
+        monkeypatch.setattr(repos_base, "SQL_IN_CHUNK_SIZE", 2)
         created = [await repo.create_media_file(library_id=1, path=f"/video/{i}.mp4") for i in range(5)]
         ids = [m.id for m in created if m.id is not None]
         result = await repo.list_media_files(ids=ids, limit=None)
@@ -333,6 +439,133 @@ class TestMediaFileRepo:
 
         count = await repo.count_media_files(status=status_filter, search=search)
         assert count == expected_count
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_update_path_absorbs_occupant(self, repo: Repository):
+        """目标已被另一行占用时交回那一行, 不写本行也不撞 path 的 UNIQUE."""
+        first = await repo.create_media_file(library_id=1, path="/video/A.mp4", number="A")
+        second = await repo.create_media_file(library_id=1, path="/video/B.mp4", number="B")
+        assert first.id is not None and second.id is not None
+
+        write = await repo.update_media_file_path(second.id, "/video/A.mp4")
+
+        assert write.updated is None
+        assert write.occupant is not None and write.occupant.id == first.id
+        kept = await repo.get_media_file(second.id)
+        assert kept is not None and kept.path == "/video/B.mp4"
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_update_path_to_own_path_rewrites(self, repo: Repository):
+        """目标就是本行当前路径时照写: 占用判定不能把本行当成障碍."""
+        media = await repo.create_media_file(library_id=1, path="/video/A.mp4", number="A")
+        assert media.id is not None
+
+        write = await repo.update_media_file_path(media.id, "/video/A.mp4")
+
+        assert write.occupant is None
+        assert write.updated is not None and write.updated.path == "/video/A.mp4"
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_update_path_after_row_deleted(self, repo: Repository):
+        """本行已被删除时不重建记录: 写回拿到的是不存在的行."""
+        media = await repo.create_media_file(library_id=1, path="/video/A.mp4", number="A")
+        assert media.id is not None
+        assert await repo.delete_media_file(media.id)
+
+        write = await repo.update_media_file_path(media.id, "/video/B.mp4")
+
+        assert write.updated is None
+        assert write.occupant is None
+        assert await repo.get_media_file(media.id) is None
+
+
+class _RecordingMediaHook:
+    """记录条目图片变化通知; 用来断言「没有变化」不触发向量重建."""
+
+    def __init__(self) -> None:
+        self.changed: list[int] = []
+
+    async def metadata_changed(self, metadata_id: int) -> None:
+        self.changed.append(metadata_id)
+
+
+class TestOrderedMappingColumns:
+    """站点分组列的首项即取值: 键序变化必须落库, 否则改了字段优先级重刮也读不到新顺序."""
+
+    @pytest.mark.asyncio(loop_scope="function")
+    @pytest.mark.parametrize(
+        ("first", "second", "expected_url"),
+        [
+            ({"dmm": ["d/1"]}, {"official": ["o/1"]}, "o/1"),
+            ({"dmm": ["d/1"], "official": ["o/1"]}, {"official": ["o/1"], "dmm": ["d/1"]}, "o/1"),
+            ({"dmm": ["d/1"]}, {"official": ["o/1"], "dmm": ["d/1"]}, "o/1"),
+        ],
+        ids=["replace_only_site", "reorder_existing_sites", "prepend_new_site"],
+    )
+    async def test_upsert_persists_key_order(self, repo: Repository, first: dict, second: dict, expected_url: str):
+        entry = await repo.upsert_metadata(number="IPZZ-003", extrafanart_urls=first)
+        assert entry.id is not None
+
+        await repo.upsert_metadata(number="IPZZ-003", extrafanart_urls=second)
+
+        reloaded = await repo.get_metadata(entry.id)
+        assert reloaded is not None
+        assert list(reloaded.extrafanart_urls) == list(second)
+        assert reloaded.extrafanart == [expected_url]
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_update_persists_key_order(self, repo: Repository):
+        """PATCH / merge 走的是同一个列, 界面改首站同样要落库."""
+        entry = await repo.upsert_metadata(number="IPZZ-003", extrafanart_urls={"dmm": ["d/1"], "official": ["o/1"]})
+        assert entry.id is not None
+
+        await repo.update_metadata(
+            entry.id, mode=WriteMode.MANUAL, extrafanart_urls={"official": ["o/1"], "dmm": ["d/1"]}
+        )
+
+        reloaded = await repo.get_metadata(entry.id)
+        assert reloaded is not None
+        assert list(reloaded.extrafanart_urls) == ["official", "dmm"]
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_scores_reorder_moves_the_displayed_score(self, repo: Repository):
+        """评分同为首项即取值, 站点顺序换了单值 score 要跟着换."""
+        entry = await repo.upsert_metadata(number="IPZZ-003", scores={"dmm": 4.5, "official": 80.0})
+        assert entry.id is not None
+        assert entry.score == 4.5
+
+        await repo.upsert_metadata(number="IPZZ-003", scores={"official": 80.0, "dmm": 4.5})
+
+        reloaded = await repo.get_metadata(entry.id)
+        assert reloaded is not None
+        assert reloaded.score == 80.0
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_key_order_change_triggers_media_hook(self, repo: Repository):
+        """键序参与真值: 语义索引只取第一个有落盘图片的站点, 换首站必须重算向量."""
+        hook = _RecordingMediaHook()
+        repo.set_media_hook(hook)
+        entry = await repo.upsert_metadata(number="IPZZ-003", extrafanart_urls={"dmm": ["d/1"], "official": ["o/1"]})
+        assert entry.id is not None
+        # 插入本身就该通知一次, 清掉后才看得出「只有顺序变了」是否触发.
+        hook.changed.clear()
+
+        await repo.upsert_metadata(number="IPZZ-003", extrafanart_urls={"official": ["o/1"], "dmm": ["d/1"]})
+
+        assert hook.changed == [entry.id]
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_same_order_does_not_trigger_media_hook(self, repo: Repository):
+        """顺序没变时图片签名不变, 不得把每次刮削都变成一次语义索引重建."""
+        hook = _RecordingMediaHook()
+        repo.set_media_hook(hook)
+        entry = await repo.upsert_metadata(number="IPZZ-003", extrafanart_urls={"official": ["o/1"]})
+        assert entry.id is not None
+        hook.changed.clear()
+
+        await repo.upsert_metadata(number="IPZZ-003", extrafanart_urls={"official": ["o/1"]})
+
+        assert hook.changed == []
 
 
 class TestMetadataRepo:
@@ -367,12 +600,31 @@ class TestMetadataRepo:
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_upsert_update(self, repo: Repository):
-        await repo.upsert_metadata(number="MIDV-123", title="Old")
-        await repo.upsert_metadata(number="MIDV-123", title="New", actors=["C"])
+        await repo.upsert_metadata(number="MIDV-123", title="Old", content_type=ContentType.CENSORED)
+        await repo.upsert_metadata(number="MIDV-123", title="New", actors=["C"], content_type=ContentType.UNCENSORED)
         found = await repo.get_metadata_by_number("MIDV-123")
         assert found is not None
         assert found.title == "New"
         assert found.actors == ["C"]
+        assert found.content_type is ContentType.CENSORED
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_upsert_merge_raw(self, repo: Repository):
+        """merge_raw 只替换/新增传入站点的快照; 默认仍整体替换."""
+        await repo.upsert_metadata(number="MIDV-123", raw={"a": {"title": "A"}})
+        await repo.upsert_metadata(
+            number="MIDV-123",
+            raw={"a": {"title": "A2"}, "b": {"title": "B"}},
+            merge_raw=True,
+        )
+        found = await repo.get_metadata_by_number("MIDV-123")
+        assert found is not None
+        assert found.raw == {"a": {"title": "A2"}, "b": {"title": "B"}}
+
+        await repo.upsert_metadata(number="MIDV-123", raw={"c": {"title": "C"}})
+        found = await repo.get_metadata_by_number("MIDV-123")
+        assert found is not None
+        assert found.raw == {"c": {"title": "C"}}
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_upsert_cleans_actor_alias_names(self, repo: Repository):
@@ -521,7 +773,7 @@ class TestMetadataRepo:
         await repo.update_actor(one.id, aliases=["独有名", "共享名"])
         await repo.update_actor(two.id, aliases=["共享名"])
 
-        await repo.delete_facet(FacetKind.ACTOR, one.id)
+        await repo.delete_facet(FacetKind.ACTOR, one.id, add_rule=True)
 
         meta = await repo.upsert_metadata(number="D-2", actors=["独有名", "共享名", "OK"])
         assert meta.actors == ["Two", "OK"]
@@ -715,6 +967,51 @@ class TestMetadataRepo:
         assert items[0].number == "LINK-1"
 
     @pytest.mark.asyncio(loop_scope="function")
+    @pytest.mark.parametrize(
+        ("selected", "expected_numbers"),
+        [
+            ("a", ["L-A", "L-CROSS"]),
+            ("b", ["L-B", "L-CROSS"]),
+            (("a", "b"), ["L-A", "L-B", "L-CROSS"]),
+            (("missing",), []),
+            (None, ["L-A", "L-B", "L-CROSS", "L-NONE"]),
+        ],
+    )
+    async def test_list_metadata_library_filter(
+        self,
+        repo: Repository,
+        selected: str | tuple[str, ...] | None,
+        expected_numbers: list[str],
+    ):
+        """同一筛选内多库取并集; 跨库条目只出现一次; 无关联文件的条目不命中任何库."""
+        lib_a = await repo.create_library(name="a", path="/lib/a")
+        lib_b = await repo.create_library(name="b", path="/lib/b")
+        assert lib_a.id is not None and lib_b.id is not None
+
+        only_a = await repo.upsert_metadata(number="L-A")
+        only_b = await repo.upsert_metadata(number="L-B")
+        cross = await repo.upsert_metadata(number="L-CROSS")
+        await repo.upsert_metadata(number="L-NONE")
+        assert only_a.id is not None and only_b.id is not None and cross.id is not None
+
+        await repo.create_media_file(library_id=lib_a.id, path="/lib/a/a.mp4", metadata_id=only_a.id)
+        await repo.create_media_file(library_id=lib_b.id, path="/lib/b/b.mp4", metadata_id=only_b.id)
+        await repo.create_media_file(library_id=lib_a.id, path="/lib/a/cross.mp4", metadata_id=cross.id)
+        await repo.create_media_file(library_id=lib_b.id, path="/lib/b/cross.mp4", metadata_id=cross.id)
+
+        keys = [selected] if isinstance(selected, str) else list(selected or [])
+        known = {"a": lib_a.id, "b": lib_b.id}
+        library_ids = [known.get(key, 9999) for key in keys] or None
+
+        items, total = await repo.list_metadata(
+            library_ids=library_ids, sort_by=MetadataSortField.NUMBER, order=SortOrder.ASC
+        )
+        assert total == len(expected_numbers)
+        assert [m.number for m in items] == expected_numbers
+        ids = await repo.list_metadata_ids(library_ids=library_ids)
+        assert {m.id for m in items} == set(ids)
+
+    @pytest.mark.asyncio(loop_scope="function")
     async def test_count_media_by_metadata_ids(self, repo: Repository):
         a = await repo.upsert_metadata(number="CNT-A", title="A")
         b = await repo.upsert_metadata(number="CNT-B", title="B")
@@ -737,37 +1034,39 @@ class TestMetadataRepo:
     @pytest.mark.asyncio(loop_scope="function")
     async def test_list_metadata_file_phase_filters(self, repo: Repository):
         sub = await repo.upsert_metadata(number="SUB-1")
-        u_file = await repo.upsert_metadata(number="U-1")
-        heyzo = await repo.upsert_metadata(number="HEYZO-1")
+        marked = await repo.upsert_metadata(number="MIDV-002")
+        uncensored = await repo.upsert_metadata(number="HEYZO-1234")
         plain = await repo.upsert_metadata(number="PLAIN-1")
-        assert sub.id and u_file.id and heyzo.id and plain.id
+        assert sub.id and marked.id and uncensored.id and plain.id
 
         m_sub = await repo.create_media_file(library_id=1, path="/v/MIDV-001-C.mp4")
-        m_u = await repo.create_media_file(library_id=1, path="/v/MIDV-002-无码.mp4")
-        m_h = await repo.create_media_file(library_id=1, path="/v/HEYZO-1234.mp4")
-        m_p = await repo.create_media_file(library_id=1, path="/v/MIDV-003.mp4")
-        assert m_sub.id and m_u.id and m_h.id and m_p.id
+        m_marked = await repo.create_media_file(library_id=1, path="/v/MIDV-002-无码.mp4")
+        m_plain = await repo.create_media_file(library_id=1, path="/v/MIDV-003.mp4")
+        assert m_sub.id and m_marked.id and m_plain.id
         await repo.update_media_file(m_sub.id, metadata_id=sub.id)
-        await repo.update_media_file(m_u.id, metadata_id=u_file.id)
-        await repo.update_media_file(m_h.id, metadata_id=heyzo.id)
-        await repo.update_media_file(m_p.id, metadata_id=plain.id)
+        await repo.update_media_file(m_marked.id, metadata_id=marked.id)
+        await repo.update_media_file(m_plain.id, metadata_id=plain.id)
 
         items, total = await repo.list_metadata(has_subtitle=True)
         assert total == 1
         assert items[0].number == "SUB-1"
+        # 无码: 条目类型为无码 (没有文件也命中), 或存在带无码标记的文件
         items, total = await repo.list_metadata(uncensored=True, sort_by=MetadataSortField.NUMBER, order=SortOrder.ASC)
-        assert [m.number for m in items] == ["HEYZO-1", "U-1"]
+        assert [m.number for m in items] == ["HEYZO-1234", "MIDV-002"]
         items, total = await repo.list_metadata(uncensored=False, sort_by=MetadataSortField.NUMBER, order=SortOrder.ASC)
         assert [m.number for m in items] == ["PLAIN-1", "SUB-1"]
         items, total = await repo.list_metadata(content_type=ContentType.UNCENSORED)
-        assert total == 1
-        assert items[0].number == "HEYZO-1"
+        assert [m.number for m in items] == ["HEYZO-1234"]
+        items, total = await repo.list_metadata(mosaic=Mosaic.UNCENSORED)
+        assert [m.number for m in items] == ["MIDV-002"]
 
-        summaries = await repo.summarize_media_by_metadata_ids([sub.id, u_file.id, heyzo.id, plain.id])
+        summaries = await repo.summarize_media_by_metadata([sub, marked, uncensored, plain])
         assert summaries[sub.id].file_count == 1
         assert summaries[sub.id].phase.has_subtitle is True
-        assert summaries[heyzo.id].phase.uncensored is True
-        assert summaries[u_file.id].phase.uncensored is True
+        assert summaries[uncensored.id].file_count == 0
+        assert summaries[uncensored.id].phase.uncensored is True
+        assert summaries[marked.id].phase.censored is True
+        assert summaries[marked.id].phase.uncensored is True
         assert summaries[plain.id].phase.uncensored is False
 
     @pytest.mark.asyncio(loop_scope="function")
@@ -848,6 +1147,78 @@ class TestMetadataRepo:
 
         zero, all_miss = await repo.batch_delete_metadata([8888, 7777])
         assert (zero, all_miss) == (0, 2)
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_merge_metadata_entries_moves_links_and_merges_raw(self, repo: Repository):
+        target = await repo.upsert_metadata(
+            number="MRG-001",
+            title="target",
+            actors=["Target"],
+            field_sources={"title": "javdb"},
+            raw={"javdb": {"title": "target"}, "dmm": {"title": "target-dmm"}},
+        )
+        source_a = await repo.upsert_metadata(
+            number="MRG-0001",
+            title="source a",
+            raw={"javdb": {"title": "source-a"}, "shared": {"from": "a"}},
+        )
+        source_b = await repo.upsert_metadata(
+            number="MRG-0002",
+            title="source b",
+            raw={"shared": {"from": "b"}, "extra": {"from": "b"}},
+        )
+        assert target.id is not None and source_a.id is not None and source_b.id is not None
+        await repo.set_metadata_locks(target.id, [MetadataField.TITLE])
+        media = await repo.create_media_file(library_id=1, path="/video/MRG-0001.mp4", number="MRG-0001")
+        assert media.id is not None
+        await repo.update_media_file(media.id, status=MediaFileStatus.SCRAPED, metadata_id=source_a.id)
+        await repo.create_comment(source_a.id, "from a")
+        await repo.create_comment(source_b.id, "from b")
+        keep, added = (await repo.ensure_user_tags(["keep", "added"]))[0]
+        assert keep.id is not None and added.id is not None
+        await repo.apply_metadata_user_tags([target.id, source_a.id], [keep.id], action="attach")
+        await repo.apply_metadata_user_tags([source_b.id], [added.id], action="attach")
+
+        merged = await repo.merge_metadata_entries(target.id, [source_a.id, source_a.id, source_b.id])
+
+        assert merged is not None
+        assert merged.id == target.id
+        assert merged.title == "target"
+        assert merged.actors == ["Target"]
+        assert merged.field_sources == {"title": "javdb"}
+        assert merged.locked_fields == ["title"]
+        assert merged.raw == {
+            "javdb": {"title": "target"},
+            "dmm": {"title": "target-dmm"},
+            "shared": {"from": "a"},
+            "extra": {"from": "b"},
+        }
+        assert await repo.get_metadata(source_a.id) is None
+        assert await repo.get_metadata(source_b.id) is None
+
+        files = await repo.get_media_by_metadata_id(target.id)
+        assert [file.id for file in files] == [media.id]
+        assert files[0].status == MediaFileStatus.SCRAPED
+        assert [c.body for c in await repo.list_comments(target.id)] == ["from b", "from a"]
+        assert [tag.name for tag in await repo.list_metadata_user_tags(target.id)] == ["added", "keep"]
+        assert await repo.list_comments(source_a.id) == []
+        assert await repo.list_metadata_user_tags(source_b.id) == []
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_merge_metadata_entries_rejects_invalid_sources(self, repo: Repository):
+        target = await repo.upsert_metadata(number="MRG-010")
+        source = await repo.upsert_metadata(number="MRG-0011")
+        assert target.id is not None and source.id is not None
+
+        assert await repo.merge_metadata_entries(9999, [source.id]) is None
+        with pytest.raises(ValueError, match="合并目标不能是来源之一"):
+            await repo.merge_metadata_entries(target.id, [target.id])
+        with pytest.raises(ValueError, match="影片 9999 不存在"):
+            await repo.merge_metadata_entries(target.id, [9999])
+        with pytest.raises(ValueError, match="未提供要合并的影片"):
+            await repo.merge_metadata_entries(target.id, [])
+
+        assert await repo.get_metadata(source.id) is not None
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_get_media_by_metadata_id(self, repo: Repository):
@@ -1058,7 +1429,7 @@ class TestMetadataRepo:
         await repo.set_metadata_locks(meta.id, [MetadataField.ACTORS])
         actors = await repo.get_actors_by_names(["Blocked"])
         assert actors[0].id is not None
-        await repo.delete_facet(FacetKind.ACTOR, actors[0].id)
+        await repo.delete_facet(FacetKind.ACTOR, actors[0].id, add_rule=True)
 
         # 绕过 delete 的剔除写回被 block 的名字, 归一路径必须仍剔除.
         async with repo._session() as session:
@@ -1319,6 +1690,76 @@ class TestActorLocks:
 
         assert await repo.get_actor_aliases(actor.id) == ["手填"]
 
+    @staticmethod
+    async def _rule(repo: Repository, kind: FacetKind, source: str, action: FacetRuleAction, target: str | None = None):
+        async with repo._session() as session:
+            session.add(FacetRule(kind=kind, source_name=source, action=action, target_name=target))
+            await session.commit()
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_upsert_applies_block_rule(self, repo: Repository):
+        await self._rule(repo, FacetKind.SERIES, "被剔除", FacetRuleAction.BLOCK)
+
+        meta = await repo.upsert_metadata(number="TGT-1", series="被剔除")
+
+        assert meta.series is None
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_upsert_applies_alias_and_blocked_target(self, repo: Repository):
+        await self._rule(repo, FacetKind.SERIES, "别名", FacetRuleAction.ALIAS, "正式")
+        aliased = await repo.upsert_metadata(number="TGT-2", series="别名")
+        assert aliased.series == "正式"
+
+        await self._rule(repo, FacetKind.SERIES, "正式", FacetRuleAction.BLOCK)
+        blocked = await repo.upsert_metadata(number="TGT-3", series="别名")
+        assert blocked.series is None
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_actor_split_alias_is_blocked(self, repo: Repository):
+        """候选名覆盖 name(alias) 拆出的展示名, 否则清洗阶段的 block 会漏查."""
+        await self._rule(repo, FacetKind.ACTOR, "废名", FacetRuleAction.BLOCK)
+
+        meta = await repo.upsert_metadata(number="TGT-4", actors=["废名(别名)"])
+
+        assert meta.actors == []
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_update_metadata_applies_block_rule(self, repo: Repository):
+        meta = await repo.upsert_metadata(number="TGT-5", series="保留")
+        assert meta.id is not None
+        await self._rule(repo, FacetKind.SERIES, "被剔除", FacetRuleAction.BLOCK)
+
+        updated = await repo.update_metadata(meta.id, series="被剔除")
+
+        assert updated is not None and updated.series is None
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_actor_alias_row_and_parentheses_name_is_blocked(self, repo: Repository):
+        """括号拆名与别名行是两条索引路径, 交叉时同样判到展示名."""
+        actor = await self._actor(repo, "Mei")
+        assert actor.id is not None
+        await repo.save_actor(actor, aliases=["みい"])
+        await self._rule(repo, FacetKind.ACTOR, "Mei", FacetRuleAction.BLOCK)
+
+        meta = await repo.upsert_metadata(number="TGT-8", actors=["みい(别名甲)", "保留"])
+
+        assert meta.actors == ["保留"]
+
+    @pytest.mark.asyncio(loop_scope="function")
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_actor_alias_row_display_name_is_blocked(self, repo: Repository):
+        """别名表可以把入参名映射到另一个展示名, block 判的是展示名."""
+        actor = await self._actor(repo, "Mei")
+        assert actor.id is not None
+        await repo.save_actor(actor, aliases=["みい"])
+        await self._rule(repo, FacetKind.ACTOR, "Mei", FacetRuleAction.BLOCK)
+
+        via_alias = await repo.upsert_metadata(number="TGT-6", actors=["みい"])
+        assert via_alias.actors == []
+
+        kept = await repo.upsert_metadata(number="TGT-7", actors=["みい", "别人"])
+        assert kept.actors == ["别人"]
+
     @pytest.mark.asyncio(loop_scope="function")
     async def test_save_actor_skips_locked_aliases(self, repo: Repository):
         actor = await self._actor(repo, "SaveFrozen")
@@ -1342,6 +1783,44 @@ class TestActorLocks:
         assert set(ActorField) == (set(Actor.model_fields) - identity - non_person) | {ActorField.ALIASES}
         assert set(ActorField) == set(get_type_hints(ActorPersonFields)) - non_person
         assert set(ActorField) == set(AggregatedActor.model_fields) - non_person
+
+
+class TestRuleLoadEquivalence:
+    """全表读取与定向读取须给出同一份规则, 否则两条路径的折叠结果不一致."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "rows",
+        [
+            [
+                ("series", "A", FacetRuleAction.ALIAS, "B"),
+                ("series", "B", FacetRuleAction.BLOCK, None),
+                ("tag", "T", FacetRuleAction.BLOCK, None),
+                ("actor", "演员", FacetRuleAction.BLOCK, None),
+                ("user_tag", "用户标签", FacetRuleAction.BLOCK, None),
+            ],
+            [("studio", "S", FacetRuleAction.ALIAS, "S2")],
+            [],
+        ],
+        ids=["alias_to_blocked", "alias_only", "empty"],
+    )
+    async def test_same_entries(
+        self, repo: Repository, rows: list[tuple[str, str, FacetRuleAction, str | None]]
+    ) -> None:
+        async with repo._session() as session:
+            for kind, source, action, target in rows:
+                session.add(FacetRule(kind=FacetKind(kind), source_name=source, action=action, target_name=target))
+            await session.commit()
+
+        async with repo._session() as session:
+            full = await load_all_rules(session)
+            names = {kind: sorted(rules) for kind, rules in full.items() if rules}
+            targeted = await load_rules_for_names(session, names) if names else {}
+        for kind, rules in full.items():
+            assert targeted.get(kind, {}) == rules, kind
+        # user_tag 不进规则表读取面: 硬删且不写规则, 这里只锁住它不会从 SQL 路径漏出来.
+        assert FacetKind.USER_TAG not in full
+        assert FacetKind.USER_TAG not in targeted
 
 
 class TestTaskRepo:
@@ -1400,13 +1879,15 @@ class TestTaskRepo:
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_fail_task_clears_previous_result(self, repo: Repository):
-        """不带载荷地失败会清掉上一次运行的残留 (带载荷落库由 worker 与 API 层测试覆盖)."""
+        """不带载荷地失败会清掉运行中行遗留的载荷 (带载荷落库由 worker 与 API 层测试覆盖)."""
         task = await repo.create_task(task_type=TaskType.SCRAPE, payload={})
         assert task.id is not None
         await repo.claim_next_task()
-        await repo.complete_task(task.id, result={"type": "scrape", "metadata_id": None})
+        async with repo._session() as session:
+            await session.exec(update(Task).where(col(Task.id) == task.id).values(result={"old": True}))
+            await session.commit()
 
-        await repo.fail_task(task.id, error="again")
+        assert await repo.fail_task(task.id, error="again") is True
 
         fetched = await repo.get_task(task.id)
         assert fetched is not None
@@ -1426,17 +1907,6 @@ class TestTaskRepo:
     async def test_delete_task_not_found(self, repo: Repository):
         result = await repo.delete_task(9999)
         assert result is False
-
-    @pytest.mark.asyncio(loop_scope="function")
-    async def test_update_task_log_file(self, repo: Repository):
-        task = await repo.create_task(task_type=TaskType.SCRAPE, payload={})
-        assert task.id is not None
-
-        await repo.update_task_log_file(task.id, "/logs/task-1.log")
-
-        fetched = await repo.get_task(task.id)
-        assert fetched is not None
-        assert fetched.log_file == "/logs/task-1.log"
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_list_tasks_with_filters(self, repo: Repository):
@@ -1522,9 +1992,9 @@ class TestTaskRepo:
         first = await repo.create_task(task_type=TaskType.ORGANIZE, payload={"library_id": 1})
         assert first.id is not None
         if status == TaskStatus.DONE:
-            await repo.complete_task(first.id)
+            await finish_task(repo, first.id)
         else:
-            await repo.fail_task(first.id, "boom")
+            assert await repo.fail_task(first.id, "boom") is True
         second = await repo.create_task(task_type=TaskType.ORGANIZE, payload={"library_id": 1})
         assert second.id is not None
         assert second.id != first.id
@@ -1611,6 +2081,32 @@ class TestListSorting:
 
         items, _ = await repo.list_metadata(sort_by=sort_by, order=order)
         assert [m.number for m in items] == expected_numbers
+
+    @pytest.mark.asyncio(loop_scope="function")
+    @pytest.mark.parametrize(
+        ("order", "expected_numbers", "expected_scores"),
+        [
+            (SortOrder.DESC, ["HIGH", "MULTI", "LOW", "NONE"], [4.5, 2.0, 1.0, None]),
+            (SortOrder.ASC, ["NONE", "LOW", "MULTI", "HIGH"], [None, 1.0, 2.0, 4.5]),
+        ],
+    )
+    async def test_metadata_sort_by_score(
+        self,
+        repo: Repository,
+        order: SortOrder,
+        expected_numbers: list[str],
+        expected_scores: list[float | None],
+    ):
+        """排序键取 scores 首值而非最大值, 与 `Metadata.score` 同值; 无评分的行按可空列语义参与排序, 不被排除."""
+        await repo.upsert_metadata(number="HIGH", title="High", scores={"a": 4.5})
+        await repo.upsert_metadata(number="MULTI", title="Multi", scores={"a": 2.0, "b": 9.0})
+        await repo.upsert_metadata(number="LOW", title="Low", scores={"a": 1.0})
+        await repo.upsert_metadata(number="NONE", title="None", scores={})
+
+        items, total = await repo.list_metadata(sort_by=MetadataSortField.SCORE, order=order)
+        assert total == 4
+        assert [m.number for m in items] == expected_numbers
+        assert [m.score for m in items] == expected_scores
 
     @pytest.mark.asyncio(loop_scope="function")
     @pytest.mark.parametrize(
@@ -1847,3 +2343,41 @@ class TestRepositoryInit:
     async def test_initialize_runs_without_error(self, repo: Repository):
         """initialize() 在当前已创建表的内存 DB 中应无错误执行"""
         await repo.initialize()
+
+
+class TestMediaHookOutsideWriteSession:
+    """条目写库后的图片通知不得留在写事务内.
+
+    实现方 (语义服务) 会另开连接回查条目, 留在事务内则一次写入同时占两条连接; 并发写入互相
+    等对方的第二条连接, 连接池耗尽后按 pool_timeout 超时.
+    """
+
+    @pytest.mark.asyncio(loop_scope="function")
+    @pytest.mark.parametrize("write", ["upsert_existing", "upsert_new", "update"])
+    async def test_hook_runs_after_session_closes(self, repo: Repository, write: str) -> None:
+        seeded = await repo.upsert_metadata(number="HOOK-001", studio="S")
+        assert seeded.id is not None
+        poster_urls = ["https://example.com/1.jpg"]
+
+        checked_out_during_hook: list[int] = []
+
+        class _Hook:
+            async def metadata_changed(self, metadata_id: int) -> None:
+                # 钩子自己也要开一次读: 未修的写法在这里必然再借一条连接.
+                pool = cast("QueuePool", repo._engine.pool)
+                checked_out_during_hook.append(pool.checkedout())
+                rows, _total = await repo.list_metadata(ids=[metadata_id], limit=1)
+                assert rows
+
+        repo.set_media_hook(_Hook())
+        try:
+            if write == "upsert_existing":
+                await repo.upsert_metadata(number="HOOK-001", poster_urls=poster_urls)
+            elif write == "upsert_new":
+                await repo.upsert_metadata(number="HOOK-002", poster_urls=poster_urls)
+            else:
+                await repo.update_metadata(seeded.id, poster_urls=poster_urls)
+        finally:
+            repo.set_media_hook(None)
+
+        assert checked_out_during_hook == [0], "通知触发时写会话应已关闭"

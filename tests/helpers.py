@@ -8,7 +8,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from alembic.config import Config
+from sqlalchemy import update
+from sqlmodel import col
 
+from amane.db.models import Task, TaskStatus
 from amane.db.sqlite_migrate import migrations_dir
 
 if TYPE_CHECKING:
@@ -22,6 +25,11 @@ if TYPE_CHECKING:
 # 等待「某个条件最终成立」时的预算. 超售的 CI runner 上单次事件循环轮转可达数百毫秒,
 # 秒级预算会把「慢」误判成「没发生」; 条件本身仍然由事件判定, 这里只放大上限.
 LOAD_TOLERANT_TIMEOUT = 30.0
+
+# 测试内的 HTTP 桩交给 serve_forever 的轮询周期. 取 socketserver 默认的 0.5 时, 服务线程每轮
+# 阻塞等待最长 0.5 秒, 而 shutdown() 只置停机标志、不唤醒该等待, 每个用例的关停因此等 0-0.5 秒.
+# 单个用例是 0.2 秒量级, 累积到数十个用例即为秒级; 周期不参与被测语义.
+HTTP_STUB_POLL_INTERVAL = 0.01
 
 
 def make_junction(link: Path, target: Path) -> None:
@@ -229,3 +237,14 @@ class LoopProgressProbe:
                 return
             await asyncio.sleep(0.01)
         self._released.set()
+
+
+async def finish_task(repo: Repository, task_id: int, result: dict[str, object] | None = None) -> None:
+    """测试 setup: 把任务推进到终态, 不依赖队列顺序或 worker.
+
+    状态迁移是条件 UPDATE, 未认领的 QUEUED 行不能被完成; 只需要终态行的用例先直接置 RUNNING.
+    """
+    async with repo._session() as session:
+        await session.exec(update(Task).where(col(Task.id) == task_id).values(status=TaskStatus.RUNNING))
+        await session.commit()
+    assert await repo.complete_task(task_id, result) is True

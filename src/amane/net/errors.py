@@ -53,6 +53,8 @@ class FailureReason(StrEnum):
     IP_BANNED = "ip_banned"
     GEO_RESTRICTED = "geo_restricted"
     AGE_VERIFICATION = "age_verification"
+    LOGIN_REQUIRED = "login_required"
+    """站点要求登录而凭据缺失或已失效; 受限页面被重定向到登录页."""
     EMPTY_RESPONSE = "empty_response"
     NO_USABLE_METADATA = "no_usable_metadata"
     """请求成功但未解析出元数据; 区别于 NOT_FOUND 的 HTTP 404."""
@@ -96,6 +98,18 @@ class RequestError(SourceError):
             http_status = None
         super().__init__(reason, http_status=http_status, detail=self.message, url=url)
         Exception.__init__(self, f"{url}: {self.message}")
+
+
+class EgressRejected(RequestError):
+    """出站策略拒绝 (协议 / 目标地址不合规).
+
+    与上游故障分开: 调用方据此返回客户端错误, 而不是当作网络故障重试或计入失败缓存.
+    ``detail`` 是给调用方直接回给终端用户的口径, 与 ``message`` 的诊断用途分开.
+    """
+
+    def __init__(self, url: str, message: str, *, detail: str = "URL 不受支持") -> None:
+        super().__init__(url, RequestFailure(kind=FailureKind.UNEXPECTED, message=message))
+        self.detail = detail
 
 
 def parse_detail(exc: ValidationError) -> str:

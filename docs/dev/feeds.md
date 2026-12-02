@@ -16,7 +16,7 @@
 
 `FeedService` (`scheduler/feeds.py`) 每 60s 扫描 `enabled AND (next_fetch_at IS NULL OR <= now)`. `enabled` 只控制是否进入这轮扫描 — 关闭后创建时的立即拉取与 `POST /feeds/{id}/poll` 仍执行. 完成后按该源间隔排列下次; 失败也按间隔重试, 不另做指数退避. `_rebuild()` 只替换 WebClient 引用, 循环不停.
 
-`auto_enqueue` 只决定发现**新**条目且解析出番号时是否入队 SCRAPE (`priority=-1`, 避免一次追赶抢占手动刮削的优先级); 关闭后仍写 `FeedItem`, 定时与立即拉取经由同一 `poll_one` 遵守同一开关. 已见过的 `item_key` 不会在后来打开开关时补入队.
+`auto_enqueue` 只决定发现**新**条目且解析出番号时是否入队 SCRAPE (`priority=-1`, 避免一次追赶抢占手动刮削的优先级); 关闭后仍写 `FeedItem`, 定时与立即拉取经由同一 `poll_one` 遵守同一开关. 已见过的 `item_key` 不会在后来打开开关时补入队. 入队与写入条目同时发生, 入队条目的 `read_at` 在同一步写入 — 自动流程已处理这些条目, 未读角标只统计需要用户阅读的条目; 同番号的其余条目、无番号条目与命中忽略关键词的条目都不入队, 保持未读.
 
 `ignore_keywords` 是每源字面量列表 (大小写不敏感子串, 去空白去重), 只匹配标题与番号不匹配正文; 新条目命中任一关键词则写入 `ignored_at` 且不入队 SCRAPE. 保存该列表时当前未忽略的匹配条目同样写入忽略; 取消忽略后不会在下次拉取自动再忽略同一 `item_key`. 空列表关闭过滤.
 
@@ -31,7 +31,7 @@
 
 `published_at` 是源给出的发布时间 (RSS `pubDate` / Atom `published`, 没有再用 `updated`); 历史列表按它新→旧, 没有才回退 `created_at`, 再按 `id`. `created_at` 只是首次写入历史的时间, 同一次拉取里多条可能落在同一秒, 不能当主排序. `ignored_at` 非空表示用户忽略, `read_at` 非空表示用户已读 — 二者都与忽略正交, 不改变 `(feed_id, item_key)` 去重关系. `description` 与 `published_at` 只在首次写入或当时为空时回填, 不随源更新.
 
-历史列表默认只返回未忽略条目, `state=active|ignored|all` 切换忽略视图, `read=unread|read|all` 切换已读视图 (**默认 `all`**, 调用方不传时结果集不变), 两项同时生效. `search` 同时检索标题、番号、正文、链接和 `item_key`. 响应保留 `ignored_at` / `read_at` / `published_at`, 由前端据此展示状态与时间; 日期分段标题与「同番号折叠」都是前端显示层, 不改 API 排序.
+历史列表默认只返回未忽略条目, `state=active|ignored|all` 切换忽略视图, `read=unread|read|all` 切换已读视图 (**默认 `all`**, 调用方不传时结果集不变), 两项同时生效. `search` 同时检索标题、番号、正文、链接和 `item_key`. 响应保留 `ignored_at` / `read_at` / `published_at`, 由前端据此展示状态与时间; 日期分段标题与「同番号折叠」都是前端显示层, 不改 API 排序, 但折叠行的已读/未读按整组条目提交 — 只写代表行会让重复条目留在反状态.
 
 跨源列表 `GET /feeds/items` (注册顺序见 [api.md](api.md)): `feed_id` 优先于 `group`; `group` 缺省为全部, 空串只含未分组源, 非空为前缀匹配. 单源列表经由 `GET /feeds/{id}/items`.
 

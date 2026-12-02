@@ -1,17 +1,18 @@
-"""Wikidata 搜索 + 维基百科简介. CJK 不允许单独匹配「女優/女优/男優」."""
+"""Wikidata 搜索 + 维基百科简介与信息框身材行. CJK 不允许单独匹配「女優/女优/男優」."""
 
 from __future__ import annotations
 
+import math
 import re
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import quote
 
-import zhconv
 from parsel import Selector
 
 from amane.enums import ActorGender, SiteName
 from amane.net.errors import SourceError
 from amane.plugins.models import SourceCapability
+from amane.utils import zhconv
 from amane.utils.dates import normalize_calendar_date
 
 from ...base import CrawlerProfile
@@ -98,6 +99,65 @@ _CITATION_RE = re.compile(r"[\[［]\s*(?:\d+|注\s*\d*|注釈\s*\d*|要出典|�
 # 标题里的 [編集] / [edit] 是维基皮肤注入的编辑入口, 不属于标题文本.
 _EDIT_LINK_RE = re.compile(r"[\[［]\s*(?:編集|編輯|edit)\s*[\]］]", re.IGNORECASE)
 
+# 存档标注: 链接后的「页面存档备份, 存于互联网档案馆」一类模板后缀, 是导航不是正文, 一律删除.
+# 次序即优先级: 长的整句排在短的残句前面, 「页面存档备份」必须排在「存档于」之前才能匹配到句末.
+_ARCHIVE_CLAUSES: tuple[str, ...] = (
+    r"原始(?:内容|內容)(?:存档|存檔|归档|歸檔)(?:于|於)?\s*[\d年月日./\-－—]*",
+    r"(?:页面|頁面|网页|網頁)(?:存档|存檔)(?:备份|備份)\s*[，,、]?\s*"
+    r"存(?:于|於)(?:互联网档案馆|互聯網檔案館|網際網路檔案館)",
+    r"\d{4}年\d{1,2}月\d{1,2}日(?:時点|現在)?の?(?:オリジナル|オ[リり]ジナル)(?:より)?アーカイブ",
+    r"ウェイバックマシン(?:\s*[（(][^）)]{0,24}[）)])?",
+    r"(?:页面|頁面|网页|網頁)(?:存档|存檔)(?:备份|備份)",
+    r"(?:存档|存檔|归档|歸檔)(?:于|於)?\s*[\d年月日./\-－—]+",
+    r"存(?:于|於)(?:互联网档案馆|互聯網檔案館|網際網路檔案館)",
+    r"archived?\s+(?:from|at)\s+the\s+original(?:\s+on)?(?:[\s,]+[\w]{1,9}){0,4}[\s,]+\d[\d\-/.,]*",
+    r"(?:original\s+)?archived?\s+on(?:[\s,]+[\w]{1,9}){0,4}[\s,]+\d[\d\-/.,]*",
+    r"archived?\s+from\s+the\s+original",
+)
+_ARCHIVE_CLAUSES_RE = "|".join(_ARCHIVE_CLAUSES)
+# 整段被括号包裹的标注连同括号一起删; 没有括号的残句删到句读为止.
+_ARCHIVE_BRACKET_RE = re.compile(r"\s*[（(〔]\s*(?:" + _ARCHIVE_CLAUSES_RE + r")\s*[）)〕]", re.IGNORECASE)
+_ARCHIVE_TAIL_RE = re.compile(r"(?:" + _ARCHIVE_CLAUSES_RE + r")[。．.]?", re.IGNORECASE)
+# 「2020年1月15日閲覧」是引用模板注入的访问日期, 同样不属于正文.
+_ACCESS_DATE_RE = re.compile(r"[（(〔]\s*[\d年月日./\-－—\s]{2,24}(?:閲覧|閱覽|阅读|閱讀)\s*[）)〕]")
+# 上标序号与「↑」是参考文献列表的定位标记, 只可能来自被错误收录的列表.
+_REF_MARKER_RE = re.compile(r"[\ue000-\uf8ff↑]")
+# 删空括号后留下的空括号本身也要删除; 并排的句读合并为一个, 竖排省略号是正常写法, 不合并.
+_EMPTY_BRACKET_RE = re.compile(r"\s*[（(〔]\s*[）)〕]")
+_TIDY_PUNCT_RE = re.compile(r"([。．.！!？?])\1+|[、,，]\s*(?=[。．.、,，；;：:]|$)|[。．.、,，](?=[。．.、,，；;：:])")
+
+
+def _strip_archive_notes(text: str) -> str:
+    """删除存档标注、引用访问日期与参考文献定位标记.
+
+    删除处并排的句读一并合并; 其余文本原样保留 — 引用里的标点属于原文.
+    """
+    clauses: list[tuple[re.Match[str], int]] = []
+    for pattern, priority in ((_ARCHIVE_BRACKET_RE, 0), (_ACCESS_DATE_RE, 1), (_ARCHIVE_TAIL_RE, 2)):
+        clauses += [(m, priority) for m in pattern.finditer(text)]
+    clauses.sort(key=lambda item: (item[0].start(), item[1], -item[0].end()))
+
+    kept: list[str] = []
+    kept_len = 0
+    cuts: list[int] = []
+    pos = 0
+    for match, _ in clauses:
+        if match.start() < pos:
+            continue
+        kept.append(text[pos : match.start()])
+        kept_len += match.start() - pos
+        cuts.append(kept_len - 1)
+        pos = match.end()
+    kept.append(text[pos:])
+    text = "".join(kept)
+
+    def tidy(match: re.Match[str]) -> str:
+        return "" if any(cut <= match.start() <= cut + 1 for cut in cuts) else match.group(0)
+
+    text = _TIDY_PUNCT_RE.sub(tidy, text) if cuts else text
+    return _REF_MARKER_RE.sub("", _EMPTY_BRACKET_RE.sub("", text))
+
+
 # 简介上限: 段落级拼装, 放不下的那一段截到句末; 剩余空间不足 _MIN_TAIL_CHARS 就不再续接.
 _OVERVIEW_MAX_CHARS = 1500
 _MIN_TAIL_CHARS = 30
@@ -117,6 +177,9 @@ _P21_GENDER: dict[str, ActorGender] = {
     "Q6581072": ActorGender.FEMALE,
     "Q6581097": ActorGender.MALE,
 }
+
+# Wikidata 的厘米单位; 其它单位的量值不换算, 一律丢弃.
+_CENTIMETRE = "http://www.wikidata.org/entity/Q174728"
 
 
 class WikipediaActorCrawler(ActorCrawler):
@@ -245,13 +308,18 @@ class WikipediaActorCrawler(ActorCrawler):
         overview: str | None = None
         birthplace: str | None = None
         source_url: str | None = None
+        figure = _NO_FIGURE
         page = await self._fetch_wiki_page(sitelinks)
         if page is not None:
             source_url = page.url
             overview = page.overview
             birthplace = page.birthplace
+            figure = page.figure
             if not birthday:
                 birthday = page.birthday
+
+        # 身高另有 Wikidata P2048; 信息框所在词条优先于实体声明.
+        height = figure.height if figure.height is not None else _claim_quantity(entity, "P2048", unit=_CENTIMETRE)
 
         if not source_url:
             source_url = f"https://www.wikidata.org/wiki/{qid}"
@@ -272,6 +340,11 @@ class WikipediaActorCrawler(ActorCrawler):
             gender=gender,
             birthday=birthday,
             birthplace=birthplace,
+            height=height,
+            bust=figure.bust,
+            waist=figure.waist,
+            hip=figure.hip,
+            cup=figure.cup,
             overview=overview,
             tagline=tagline,
             image_urls=[image_url] if image_url else [],
@@ -397,6 +470,33 @@ def _claim_time(entity: dict[str, Any], pid: str) -> str | None:
     return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
 
 
+def _claim_quantity(entity: dict[str, Any], pid: str, *, unit: str) -> int | None:
+    """取单条 quantity 声明的整数值; 单位不是 ``unit`` 的量值返回 ``None``."""
+    claims = entity.get("claims")
+    if not isinstance(claims, dict):
+        return None
+    entries = claims.get(pid)
+    if not isinstance(entries, list) or not entries:
+        return None
+    snak = entries[0].get("mainsnak") if isinstance(entries[0], dict) else None
+    if not isinstance(snak, dict):
+        return None
+    datavalue = snak.get("datavalue")
+    if not isinstance(datavalue, dict):
+        return None
+    value = datavalue.get("value")
+    if not isinstance(value, dict) or value.get("unit") != unit:
+        return None
+    amount = value.get("amount")
+    if not isinstance(amount, str):
+        return None
+    try:
+        number = float(amount)
+    except ValueError:
+        return None
+    return int(number) if number.is_integer() else None
+
+
 def _claim_gender(entity: dict[str, Any]) -> ActorGender | None:
     claims = entity.get("claims")
     if not isinstance(claims, dict):
@@ -481,18 +581,30 @@ def _wiki_url(sitelinks: dict[str, Any], lang: str) -> str | None:
     return f"https://{lang}.wikipedia.org/{prefix}/{quote(title.replace(' ', '_'), safe='()_')}"
 
 
+class _Figure(NamedTuple):
+    height: int | None
+    bust: int | None
+    waist: int | None
+    hip: int | None
+    cup: str | None
+
+
+_NO_FIGURE = _Figure(height=None, bust=None, waist=None, hip=None, cup=None)
+
+
 class _WikiPage(NamedTuple):
     url: str
     overview: str | None
     birthplace: str | None
     birthday: str | None
+    figure: _Figure
 
 
 def _parse_wiki_page(url: str, html_text: str) -> _WikiPage:
     html = Selector(text=html_text)
     overview = _clip_blocks(_overview_blocks(html)) or None
-    birthplace, birthday = _parse_infobox(html)
-    return _WikiPage(url=url, overview=overview, birthplace=birthplace, birthday=birthday)
+    birthplace, birthday, figure = _parse_infobox(html)
+    return _WikiPage(url=url, overview=overview, birthplace=birthplace, birthday=birthday, figure=figure)
 
 
 def _overview_blocks(html: Selector) -> list[str]:
@@ -550,7 +662,7 @@ def _clean_text(node: Selector) -> str:
 
 
 def _clean_inline(text: str) -> str:
-    return re.sub(r"\s+", " ", _CITATION_RE.sub("", text)).strip()
+    return re.sub(r"\s+", " ", _strip_archive_notes(_CITATION_RE.sub("", text))).strip()
 
 
 def _has_ancestor(node: Any, tags: frozenset[str]) -> bool:
@@ -589,10 +701,49 @@ def _cut_at_sentence(text: str, limit: int) -> str:
     return f"{head.rstrip()}…"
 
 
-def _parse_infobox(html: Selector) -> tuple[str | None, str | None]:
-    """信息框的出身地与出生日期; 与词条语言无关, 命中即取."""
+# 标签随词条语言一套: 中文 (简体) 与日文. 繁体渲染只出现在 zh-tw 变体, 而中文词条固定取 zh-cn, 因此不收.
+_HEIGHT_LABELS: tuple[str, ...] = ("身長", "身高")
+_SIZES_LABELS: tuple[str, ...] = ("スリーサイズ", "三围")
+_CUP_LABELS: tuple[str, ...] = ("ブラサイズ", "罩杯")
+# 信息框底部的「计量单位换算 / 英米単位系」折叠块渲染出同名的英制行 (5英尺3英寸 / 32 - 23 - 34 英寸).
+# 单位不可省: 只认公制, 否则英寸会被当厘米写进身高与三围.
+_METRIC = r"(?:cm|厘米)"
+_CM = r"(\d{2,3}(?:\.\d+)?)"
+_HEIGHT_RE = re.compile(rf"^{_CM}\s*{_METRIC}")
+_SIZES_RE = re.compile(rf"^{_CM}\s*-\s*{_CM}\s*-\s*{_CM}\s*{_METRIC}")
+# 罩杯是字母加可选下标: C / C70 / C-65 (下标为下胸围).
+_CUP_RE = re.compile(r"^([A-Za-z]{1,2})\s*-?\s*\d{0,3}$")
+
+
+def _round_cm(raw: str) -> int:
+    """长度取整到厘米; 信息框偶尔写小数 (深田えいみ的三围), 四舍五入而非丢弃."""
+    return math.floor(float(raw) + 0.5)
+
+
+def _fill_figure(figure: _Figure, label: str, value: str) -> _Figure:
+    """按标签填空: 取第一条解析得出的值, 同名行不覆盖 (英制换算是同名行的后手)."""
+    text = _clean_inline(value)
+    if figure.height is None and any(keyword in label for keyword in _HEIGHT_LABELS):
+        match = _HEIGHT_RE.match(text)
+        return figure._replace(height=_round_cm(match.group(1))) if match else figure
+    if figure.bust is None and any(keyword in label for keyword in _SIZES_LABELS):
+        match = _SIZES_RE.match(text)
+        if match:
+            return figure._replace(
+                bust=_round_cm(match.group(1)), waist=_round_cm(match.group(2)), hip=_round_cm(match.group(3))
+            )
+        return figure
+    if figure.cup is None and any(keyword in label for keyword in _CUP_LABELS):
+        match = _CUP_RE.match(text)
+        return figure._replace(cup=match.group(1).upper()) if match else figure
+    return figure
+
+
+def _parse_infobox(html: Selector) -> tuple[str | None, str | None, _Figure]:
+    """信息框的出身地、出生日期与身材; 与词条语言无关, 命中即取."""
     birthplace = None
     birthday = None
+    figure = _NO_FIGURE
     for row in html.css("table.infobox tr, .infobox tr"):
         label = (extract_text(row, "string(./th)") or extract_text(row, "string(.//th)") or "").strip()
         value = (extract_text(row, "string(./td)") or extract_text(row, "string(.//td)") or "").strip()
@@ -602,4 +753,5 @@ def _parse_infobox(html: Selector) -> tuple[str | None, str | None]:
             birthplace = _clean_inline(value)
         if ("生年" in label or "出生" in label) and not birthday:
             birthday = normalize_calendar_date(value)
-    return birthplace, birthday
+        figure = _fill_figure(figure, label, value)
+    return birthplace, birthday, figure

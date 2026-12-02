@@ -6,7 +6,7 @@ import pytest
 import pytest_asyncio
 from PIL import Image
 
-from amane.db.models import MediaFileStatus, Metadata
+from amane.db.models import MediaFileStatus, Metadata, TaskType
 from amane.enums import ActorGender
 
 if TYPE_CHECKING:
@@ -25,7 +25,81 @@ async def _seed_library(repo: Repository) -> None:
         await repo.create_library(name="default", path="/")
 
 
+_FILTER_LIMIT_CASES = [
+    ({"actor_id": list(range(101))}, 422, "actor_id"),
+    ({"actor_id": list(range(100)), "tag_id": list(range(100)), "director_id": [1]}, 422, "合计"),
+    ({"actor_id": list(range(100))}, 200, None),
+]
+
+
 class TestMetadataHttp:
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_filter_id_limits(self, client: AsyncClient):
+        """每组 ≤100、八组合计 ≤200; 超限 422 并指出是哪一项."""
+        for params, status, detail_part in _FILTER_LIMIT_CASES:
+            response = await client.get("metadata", params=params)
+            assert response.status_code == status, (params, response.json())
+            if detail_part is not None:
+                assert detail_part in response.json()["detail"]
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_item_omits_raw_and_field_sources(self, client: AsyncClient, repo: Repository):
+        """列表项是精简模型, raw / field_sources 只在详情返回; 聚合字段仍在."""
+        meta = await repo.upsert_metadata(
+            number="SLIM-001",
+            title="Slim",
+            raw={"javdb": {"title": "Slim"}},
+            field_sources={"title": "javdb"},
+        )
+        assert meta.id is not None
+
+        listed = (await client.get("metadata?search=SLIM-001")).json()["items"][0]
+        assert "raw" not in listed
+        assert "field_sources" not in listed
+        assert listed["file_count"] == 0
+        assert "file_phase" in listed
+        assert listed["locked_fields"] == []
+
+        detail = (await client.get(f"metadata/{meta.id}")).json()["metadata"]
+        assert detail["raw"] == {"javdb": {"title": "Slim"}}
+        assert detail["field_sources"] == {"title": "javdb"}
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_phase_comes_from_number_without_files(self, client: AsyncClient, repo: Repository):
+        """有码 / 无码取番号类别: 没有挂载文件也亮, 无码再并上文件的无码标记."""
+        uncensored = await repo.upsert_metadata(number="HEYZO-1234")
+        marked = await repo.upsert_metadata(number="MIDV-002")
+        assert uncensored.id is not None and marked.id is not None
+        media = await repo.create_media_file(library_id=1, path="/video/MIDV-002-无码.mp4")
+        assert media.id is not None
+        await repo.update_media_file(media.id, metadata_id=marked.id)
+
+        listed = await client.get("metadata?sort_by=number&order=asc")
+        items = {item["number"]: item for item in listed.json()["items"]}
+        assert items["HEYZO-1234"]["file_count"] == 0
+        assert items["HEYZO-1234"]["file_phase"] == {
+            "has_subtitle": False,
+            "censored": False,
+            "uncensored": True,
+            "mosaics": [],
+            "definition": None,
+        }
+        assert items["MIDV-002"]["file_phase"]["censored"] is True
+        assert items["MIDV-002"]["file_phase"]["uncensored"] is True
+        assert items["MIDV-002"]["file_phase"]["mosaics"] == ["uncensored"]
+
+        detail = await client.get(f"metadata/{uncensored.id}")
+        assert detail.json()["metadata"]["file_phase"]["uncensored"] is True
+        assert detail.json()["files"] == []
+
+        uncensored_filtered = await client.get("metadata?uncensored=true")
+        assert {item["number"] for item in uncensored_filtered.json()["items"]} == {"HEYZO-1234", "MIDV-002"}
+        by_type = await client.get("metadata?content_type=uncensored")
+        assert [item["number"] for item in by_type.json()["items"]] == ["HEYZO-1234"]
+        by_mosaic = await client.get("metadata?mosaic=uncensored")
+        assert [item["number"] for item in by_mosaic.json()["items"]] == ["MIDV-002"]
+        assert (await client.get("metadata?mosaic=censored")).status_code == 422
+
     @pytest.mark.asyncio(loop_scope="function")
     async def test_list_detail_update_delete(self, client: AsyncClient, repo: Repository):
         empty = await client.get("metadata")
@@ -91,6 +165,121 @@ class TestMetadataHttp:
         assert (await client.delete("metadata/9999")).status_code == 404
 
     @pytest.mark.asyncio(loop_scope="function")
+    async def test_detail_file_rows_carry_derived_phase(self, client: AsyncClient, repo: Repository):
+        """详情里的文件行与条目相位同源: 有码条目的文件行带 censored, 带无码标记的再带 uncensored."""
+        meta = await repo.upsert_metadata(number="MIDV-123")
+        assert meta.id is not None
+        plain = await repo.create_media_file(library_id=1, path="/video/MIDV-123.mp4", metadata_id=meta.id)
+        marked = await repo.create_media_file(library_id=1, path="/video/MIDV-124-无码.mp4", metadata_id=meta.id)
+        assert plain.id is not None and marked.id is not None
+
+        detail = await client.get(f"metadata/{meta.id}")
+        rows = {row["id"]: row for row in detail.json()["files"]}
+        assert (rows[plain.id]["censored"], rows[plain.id]["uncensored"]) == (True, False)
+        assert (rows[marked.id]["censored"], rows[marked.id]["uncensored"]) == (False, True)
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_sort_by_score(self, client: AsyncClient, repo: Repository):
+        """HTTP 接线: 接受 score 排序, 响应 score 是 scores 首值而非最大值; 未知排序字段 422."""
+        await repo.upsert_metadata(number="S-1", title="One", scores={"a": 1.0, "b": 4.5})
+
+        listed = await client.get("metadata?sort_by=score&order=desc")
+        assert listed.status_code == 200
+        assert [i["score"] for i in listed.json()["items"]] == [1.0]
+        assert (await client.get("metadata?sort_by=bogus")).status_code == 422
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_random_sort_stable_per_seed(self, client: AsyncClient, repo: Repository):
+        """随机排序按种子固定顺序: 同种子分页可拼接, 换种子换顺序, 缺种子 422."""
+        for index in range(1, 25):
+            await repo.upsert_metadata(number=f"RND-{index:03d}")
+
+        full = await client.get("metadata?sort_by=random&seed=123&limit=24")
+        assert full.status_code == 200
+        order = [item["number"] for item in full.json()["items"]]
+        assert len(order) == 24
+        assert order != sorted(order)
+
+        again = await client.get("metadata?sort_by=random&seed=123&limit=24")
+        assert [item["number"] for item in again.json()["items"]] == order
+
+        page1 = await client.get("metadata?sort_by=random&seed=123&limit=10")
+        page2 = await client.get("metadata?sort_by=random&seed=123&limit=10&offset=10")
+        assert [i["number"] for i in page1.json()["items"]] + [i["number"] for i in page2.json()["items"]] == order[:20]
+
+        other = await client.get("metadata?sort_by=random&seed=124&limit=24")
+        assert [item["number"] for item in other.json()["items"]] != order
+        assert (await client.get("metadata?sort_by=random")).status_code == 422
+        assert full.json()["total"] == 24
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_random_sort_contract(self, client: AsyncClient, repo: Repository):
+        """随机排序的契约: 忽略升降序, 种子是 32 位无符号, 语义检索接管时不要求种子."""
+        await repo.upsert_metadata(number="RND-C-001")
+        await repo.upsert_metadata(number="RND-C-002")
+
+        ascending = await client.get("metadata?sort_by=random&seed=123&order=asc")
+        descending = await client.get("metadata?sort_by=random&seed=123&order=desc")
+        assert [i["number"] for i in ascending.json()["items"]] == [i["number"] for i in descending.json()["items"]]
+
+        assert (await client.get("metadata?sort_by=random&seed=-1")).status_code == 422
+        assert (await client.get("metadata?sort_by=random&seed=4294967296")).status_code == 422
+        for boundary in (0, 4294967295):
+            assert (await client.get(f"metadata?sort_by=random&seed={boundary}")).status_code == 200
+
+        # 语义参数出现时排序被接管, 种子即使缺失也不构成错误.
+        assert (await client.get("metadata?sort_by=random&semantic_query=test")).status_code != 422
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_random_sort_empty_library(self, client: AsyncClient):
+        """空库随机排序返回空集而不是错误."""
+        empty = await client.get("metadata?sort_by=random&seed=7")
+        assert empty.status_code == 200
+        assert empty.json()["items"] == []
+        assert empty.json()["total"] == 0
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_vr_filter_and_field(self, client: AsyncClient, repo: Repository):
+        """HTTP 接线: vr 三态筛选与响应字段同源; 非法取值 422, 且不成为可写字段."""
+        await repo.upsert_metadata(number="VR-001", tags=["VR"])
+        await repo.upsert_metadata(number="MIDV-123", tags=["単体作品"])
+
+        listed = await client.get("metadata?vr=true&sort_by=number&order=asc")
+        assert listed.status_code == 200
+        assert [(i["number"], i["vr"]) for i in listed.json()["items"]] == [("VR-001", True)]
+        only_2d = await client.get("metadata?vr=false&sort_by=number&order=asc")
+        assert [(i["number"], i["vr"]) for i in only_2d.json()["items"]] == [("MIDV-123", False)]
+        both = await client.get("metadata?sort_by=number&order=asc")
+        assert [i["vr"] for i in both.json()["items"]] == [False, True]
+
+        assert (await client.get("metadata?vr=bogus")).status_code == 422
+        assert "vr" not in (await client.get("metadata/schema")).json()["properties"]
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_library_filter(self, client: AsyncClient, repo: Repository):
+        """HTTP 接线: library_id 可重复, 多库取并集; 非法 id 422."""
+        second = await repo.create_library(name="second", path="/second")
+        assert second.id is not None
+        in_first = await repo.upsert_metadata(number="LIB-FIRST")
+        in_second = await repo.upsert_metadata(number="LIB-SECOND")
+        assert in_first.id is not None and in_second.id is not None
+        await repo.create_media_file(library_id=1, path="/lib/first.mp4", metadata_id=in_first.id)
+        await repo.create_media_file(library_id=second.id, path="/lib/second.mp4", metadata_id=in_second.id)
+
+        first = await client.get("metadata", params={"library_id": 1, "sort_by": "number", "order": "asc"})
+        assert first.status_code == 200
+        assert [i["number"] for i in first.json()["items"]] == ["LIB-FIRST"]
+
+        both = await client.get(
+            "metadata",
+            params=[("library_id", 1), ("library_id", second.id), ("sort_by", "number"), ("order", "asc")],
+        )
+        assert both.status_code == 200
+        assert [i["number"] for i in both.json()["items"]] == ["LIB-FIRST", "LIB-SECOND"]
+
+        assert (await client.get("metadata?library_id=abc")).status_code == 422
+
+    @pytest.mark.asyncio(loop_scope="function")
     async def test_schema_includes_editable_fields(self, client: AsyncClient):
         resp = await client.get("metadata/schema")
         assert resp.status_code == 200
@@ -129,6 +318,63 @@ class TestMetadataHttp:
         assert "nonexistent" in bad.json()["detail"]
 
     @pytest.mark.asyncio(loop_scope="function")
+    async def test_merge_entries_http(self, client: AsyncClient, repo: Repository):
+        target = await repo.upsert_metadata(number="MRG-100", title="target", raw={"javdb": {"title": "target"}})
+        source = await repo.upsert_metadata(number="MRG-0100", title="source", raw={"dmm": {"title": "source"}})
+        assert target.id is not None and source.id is not None
+
+        resp = await client.post(
+            "metadata/merge-entries",
+            json={"target_id": target.id, "source_ids": [source.id, source.id]},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["id"] == target.id
+        assert body["title"] == "target"
+        assert body["raw"] == {"javdb": {"title": "target"}, "dmm": {"title": "source"}}
+        assert (await client.get(f"metadata/{source.id}")).status_code == 404
+
+        extra = await repo.upsert_metadata(number="MRG-200")
+        assert extra.id is not None
+        empty = await client.post("metadata/merge-entries", json={"target_id": target.id, "source_ids": []})
+        assert empty.status_code == 422
+        assert (
+            await client.post("metadata/merge-entries", json={"target_id": 9999, "source_ids": [extra.id]})
+        ).status_code == 404
+        assert (
+            await client.post("metadata/merge-entries", json={"target_id": target.id, "source_ids": [target.id]})
+        ).status_code == 400
+        missing = await client.post("metadata/merge-entries", json={"target_id": target.id, "source_ids": [9999]})
+        assert missing.status_code == 400
+        assert "9999" in missing.json()["detail"]
+        assert (await client.get(f"metadata/{extra.id}")).status_code == 200
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_merge_entries_rescrape_http(self, client: AsyncClient, repo: Repository):
+        alone = await repo.upsert_metadata(number="MRG-300", raw={"javdb": {"title": "target"}})
+        gone = await repo.upsert_metadata(number="MRG-0300", raw={"dmm": {"title": "source"}})
+        assert alone.id is not None and gone.id is not None
+
+        defaults = await client.post("metadata/merge-entries", json={"target_id": alone.id, "source_ids": [gone.id]})
+        assert defaults.status_code == 200
+        assert await repo.list_tasks(task_types=[TaskType.SCRAPE]) == []
+
+        target = await repo.upsert_metadata(number="MRG-301", raw={"javdb": {"title": "target"}})
+        source = await repo.upsert_metadata(number="MRG-0301", raw={"dmm": {"title": "source"}})
+        assert target.id is not None and source.id is not None
+
+        resp = await client.post(
+            "metadata/merge-entries",
+            json={"target_id": target.id, "source_ids": [source.id], "rescrape": True},
+        )
+        assert resp.status_code == 200
+        tasks = await repo.list_tasks(task_types=[TaskType.SCRAPE])
+        assert len(tasks) == 1
+        assert tasks[0].payload["number"] == target.number
+        assert tasks[0].payload["content_type"] == target.content_type.value
+        assert set(tasks[0].payload["use_cache"]) == {"metadata", "trans"}
+
+    @pytest.mark.asyncio(loop_scope="function")
     async def test_crop_poster_http(self, client: AsyncClient, repo: Repository, app: FastAPI):
         meta = await repo.upsert_metadata(
             number="CROP-001", thumb_urls=["https://example.com/t.jpg"], poster_urls=["https://example.com/old-p.jpg"]
@@ -140,7 +386,11 @@ class TestMetadataHttp:
             Image.new("RGB", (800, 538), "blue").save(dest)
             return True
 
+        async def fake_resolve(url: str, **kwargs: object) -> str:
+            return url
+
         app.state.runtime.web_client.download = fake_download  # type: ignore[method-assign]
+        app.state.runtime.web_client.resolve_final_url = fake_resolve  # type: ignore[method-assign]
 
         resp = await client.post(
             f"metadata/{meta.id}/crop-poster", json={"left": 421, "top": 0, "right": 800, "bottom": 538}
@@ -152,6 +402,27 @@ class TestMetadataHttp:
         assert data["thumb_urls"] == ["https://example.com/t.jpg"]
         # 裁切写入 poster_urls 并自动锁定.
         assert data["locked_fields"] == ["poster_urls"]
+
+        # 顺时针 90° 后宽高互换: 同一份封面换角度得到另一份派生结果
+        rotated = await client.post(
+            f"metadata/{meta.id}/crop-poster",
+            json={"left": 0, "top": 0, "right": 538, "bottom": 538, "rotation": 90},
+        )
+        assert rotated.status_code == 200
+        assert rotated.json()["poster_urls"] != data["poster_urls"]
+        # 按未旋转尺寸的框在旋转后越界
+        assert (
+            await client.post(
+                f"metadata/{meta.id}/crop-poster",
+                json={"left": 0, "top": 0, "right": 800, "bottom": 538, "rotation": 90},
+            )
+        ).status_code == 400
+        assert (
+            await client.post(
+                f"metadata/{meta.id}/crop-poster",
+                json={"left": 0, "top": 0, "right": 538, "bottom": 538, "rotation": 45},
+            )
+        ).status_code == 422
 
         no_thumb = await repo.upsert_metadata(number="CROP-003", poster_urls=["https://example.com/p.jpg"])
         assert no_thumb.id is not None
@@ -222,3 +493,39 @@ class TestMetadataHttp:
         listed = await client.get("metadata?search=LOCK-102")
         assert listed.status_code == 200
         assert listed.json()["items"][0]["locked_fields"] == ["title"]
+
+
+class TestMetadataPatch:
+    """PATCH 只写显式提供的字段: 省略键不改, 可空列给 null 即清空."""
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_writes_only_given_fields(self, client: AsyncClient, repo: Repository):
+        cases = [
+            ({"title": "新标题"}, {"title": "新标题", "studio": "原片商"}),
+            ({"title": None}, {"title": None, "studio": "原片商"}),
+            ({"studio": None}, {"studio": None, "title": "原标题"}),
+            ({"release": None}, {"release": None}),
+        ]
+        for index, (payload, expected) in enumerate(cases):
+            meta = await repo.upsert_metadata(
+                number=f"PATCH-W-{index}", title="原标题", studio="原片商", release="2020-01-15"
+            )
+            assert meta.id is not None
+
+            resp = await client.patch(f"metadata/{meta.id}", json=payload)
+            assert resp.status_code == 200
+            detail = (await client.get(f"metadata/{meta.id}")).json()["metadata"]
+            for field, value in expected.items():
+                assert detail[field] == value, (payload, field)
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_rejects_empty_body_and_invalid_values(self, client: AsyncClient, repo: Repository):
+        """number 不在可写字段集内, 其显式 null 落到「没有需要修改的字段」; actors 等非空列由派生模型拒绝."""
+        meta = await repo.upsert_metadata(number="PATCH-R", title="原标题")
+        assert meta.id is not None
+
+        for payload in ({}, {"number": None}, {"actors": None}, {"release": 20200101}):
+            resp = await client.patch(f"metadata/{meta.id}", json=payload)
+            assert resp.status_code == 422, payload
+        detail = (await client.get(f"metadata/{meta.id}")).json()["metadata"]
+        assert detail["title"] == "原标题"

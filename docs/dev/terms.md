@@ -24,7 +24,6 @@
 | `AgentSession` | 会话 | 会话 |
 | `SavedQuery` | 查询预设 | 查询预设 |
 | `facet` / `FacetKind` | 分类 / 分类种类 | 分类 |
-| `agent` | 助理 | 智能体 |
 | `.amane_trash` | 回收目录 | 回收站 |
 
 ## 动作与任务
@@ -102,7 +101,8 @@
 - **刷新**: 界面数据刷新与 `updated_at` 刷新, 不写「扫描」.
 - **子任务**: 用户层既指 `TaskLink` 的父子关系, 也覆盖 `child_count` / `link_key` 的展示.
 - **类型**: `ContentType` 可简称类型; 泛指的类别必须带限定词.
-- **马赛克标记**: 值取 有码 / 无码标记 / 破解 / 流出, 与 `ContentType` 正交.
+- **马赛克标记**: 值取 无码 / 破解 / 流出, 是文件属性 (`MediaFile.mosaic`), 与条目的类型 (`ContentType`) 正交.
+- **马赛克性质**: 展示口径的 有码 / 无码 / 破解 / 流出 (`MosaicNature`), 标记优先, 没命中时继承条目的类型; 不落库.
 - **档案**: 用户层的「演员档案」指 `Actor` 的人物数据; 开发层的「档案」指 `CrawlerProfile` 的声明性事实.
 - **拉丁词不译**: Token、SQL、WebView、NFO、STRM 等, 以及事件名与日志字段.
 - **剪枝**: 删除腾空的目录 (`prune_empty_dirs`), 本项目沿用词.

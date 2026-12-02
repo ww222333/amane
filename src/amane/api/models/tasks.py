@@ -5,8 +5,11 @@ from typing import Annotated, Literal, Self
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, TypeAdapter, field_validator, model_validator
 
-from ...db import Repository, TaskStatus, TaskType
+from ...db import MediaFile, Repository, TaskStatus, TaskType
+from ...db.embeddings import EmbeddingKind
 from ...handlers import (
+    ActorPushPayload,
+    ActorPushResult,
     ActorScrapeResult,
     CacheKind,
     CleanupPayload,
@@ -25,6 +28,8 @@ from ...handlers import (
     ScanInvalidResult,
     ScrapePayload,
     ScrapeResult,
+    SemanticBenchmarkResult,
+    SemanticIndexResult,
     UpscalePayload,
     UpscaleResult,
 )
@@ -51,7 +56,10 @@ TaskResultPayload = Annotated[
     | UpscaleResult
     | R18ImportResult
     | ActorScrapeResult
-    | RescrapeResult,
+    | ActorPushResult
+    | RescrapeResult
+    | SemanticIndexResult
+    | SemanticBenchmarkResult,
     Field(discriminator="type"),
 ]
 """任务结果按任务类型判别; 各成员自带 `type` 字面量, 前端据此收窄."""
@@ -124,7 +132,7 @@ class TaskBatchAction(StrEnum):
 
 class TaskBatchRequest(BaseModel):
     action: TaskBatchAction
-    task_ids: list[int] | None = Field(default=None, min_length=1)
+    task_ids: list[int] | None = Field(default=None, min_length=1, max_length=1000)
     """按 ID 操作; 与 status/type 互斥."""
     status: list[TaskStatus] | None = Field(default=None, min_length=1)
     """与列表查询同形; 未传则不限. 与 task_ids 互斥."""
@@ -181,10 +189,11 @@ class ScrapeRequest(BaseModel):
 
         请求显式带 content_type 时锁定; 否则有 media 时尊重所属库的 content_type.
         """
+        media = await repo.get_media_file(self.media_id) if self.media_id is not None else None
+        if self.media_id is not None and media is None:
+            raise HTTPException(status_code=404, detail=f"媒体文件 {self.media_id} 不存在")
         if self.media_id is not None:
-            media = await repo.get_media_file(self.media_id)
-            if media is None:
-                raise HTTPException(status_code=404, detail=f"媒体文件 {self.media_id} 不存在")
+            assert media is not None
             library = await repo.get_library(media.library_id)
             if self.number is not None:
                 if self.content_type is not None:
@@ -237,6 +246,59 @@ class ScrapeRequest(BaseModel):
             use_cache=self.use_cache,
         )
 
+    def build_payload(self, media: MediaFile | None) -> ScrapePayload | None:
+        """``media_id`` 非空时用调用方查到的行组装; 该行为 None 时返回 None, 由调用方决定计入 missing 还是 404.
+
+        批量路径不查库配置: 显式 content_type 锁定, 否则沿用推断且不锁.
+        """
+        if self.media_id is not None:
+            if media is None:
+                return None
+            if self.number is not None:
+                if self.content_type is not None:
+                    return ScrapePayload(
+                        number=self.number,
+                        content_type=self.content_type,
+                        media_file_id=self.media_id,
+                        use_cache=self.use_cache,
+                        lock_content_type=True,
+                    )
+                return ScrapePayload(
+                    number=self.number,
+                    content_type=infer_content_type(self.number),
+                    media_file_id=self.media_id,
+                    use_cache=self.use_cache,
+                )
+            parsed = parse_file_info(media.path)
+            assert parsed.number is not None
+            if self.content_type is not None:
+                return ScrapePayload(
+                    number=parsed.number,
+                    content_type=self.content_type,
+                    media_file_id=self.media_id,
+                    use_cache=self.use_cache,
+                    lock_content_type=True,
+                )
+            return ScrapePayload(
+                number=parsed.number,
+                content_type=parsed.content_type,
+                media_file_id=self.media_id,
+                use_cache=self.use_cache,
+            )
+        assert self.number is not None
+        if self.content_type is not None:
+            return ScrapePayload(
+                number=self.number,
+                content_type=self.content_type,
+                use_cache=self.use_cache,
+                lock_content_type=True,
+            )
+        return ScrapePayload(
+            number=self.number,
+            content_type=infer_content_type(self.number),
+            use_cache=self.use_cache,
+        )
+
 
 class RefreshSubmission(RefreshPayload):
     type: Literal["refresh"]
@@ -274,6 +336,20 @@ class RescrapeSubmission(RescrapePayload):
     type: Literal["rescrape"]
 
 
+class SemanticIndexSubmission(BaseModel):
+    type: Literal["semantic_index"]
+    limit: int | None = Field(default=None, ge=1, description="单次最多处理的条目数; 空表示全库")
+    force: bool = Field(default=False, description="忽略未变化的跳过判据, 全部重算")
+    kinds: list[EmbeddingKind] = Field(
+        default_factory=lambda: list(EmbeddingKind),
+        min_length=1,
+    )
+
+
+class SemanticBenchmarkSubmission(BaseModel):
+    type: Literal["semantic_benchmark"]
+
+
 class ActorScrapeSubmission(BaseModel):
     type: Literal["actor_scrape"]
     actor_id: int = Field(description="Actor 实体 ID")
@@ -281,6 +357,10 @@ class ActorScrapeSubmission(BaseModel):
         default_factory=lambda: {CacheKind.metadata, CacheKind.trans},
         description="启用的缓存种类 (metadata: 复用 Actor.raw; trans: 预留译文). 空集 = 全部强制刷新",
     )
+
+
+class ActorPushSubmission(ActorPushPayload):
+    type: Literal["actor_push"]
 
 
 TaskSubmission = Annotated[
@@ -293,12 +373,33 @@ TaskSubmission = Annotated[
     | UpscaleSubmission
     | R18ImportSubmission
     | ActorScrapeSubmission
-    | RescrapeSubmission,
+    | ActorPushSubmission
+    | RescrapeSubmission
+    | SemanticIndexSubmission
+    | SemanticBenchmarkSubmission,
     Field(discriminator="type"),
 ]
 
 
 RoutineSubmission = Annotated[
-    CleanupSubmission | UpscaleSubmission | R18ImportSubmission | RescrapeSubmission,
+    CleanupSubmission | UpscaleSubmission | R18ImportSubmission | RescrapeSubmission | SemanticIndexSubmission,
     Field(discriminator="type"),
 ]
+
+
+class TaskBatchSubmitRequest(BaseModel):
+    """逐项与 ``POST /tasks`` 的 body 同形, 只是包成数组."""
+
+    submissions: list[TaskSubmission] = Field(min_length=1, max_length=1000)
+    """上限是单次请求的任务条数, 与既有批量端点的 id 列表同口径."""
+
+
+class TaskBatchSubmitResponse(BaseModel):
+    submitted: int
+    """实际入队的条数; ACTOR_SCRAPE 复用既有 queued/running 任务时也计入."""
+    missing: int
+    """目标实体不存在的条数 (404). 三个计数之和等于请求的条数."""
+    skipped: int
+    """与同请求内前面某条语义重复 (同番号同文件 / 同演员) 而丢弃的条数."""
+    task_ids: list[int]
+    """与请求同序, 已去掉被丢弃的条目."""

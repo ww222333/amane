@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, Field, field_validator
 
 from ...db import Metadata
+from ...db.embeddings import EmbeddingKind
 from ...enums import ActorGender, MetadataField
 from ...handlers import CacheKind
 from ...parsing import ContentType, Mosaic
@@ -11,23 +12,27 @@ from ...utils.model import anyof_extras, create_partial_model, kv
 from .comments import CommentResponse
 from .crop import CropBoxRequest
 from .media import MediaFileResponse
-from .user_tags import UserTagResponse
+from .user_tags import UserTagLinksResponse, UserTagResponse
 
 _METADATA_FIELD_VALUES = frozenset(str(field) for field in MetadataField)
 
 
 class FilePhaseSummary(BaseModel):
-    """关联文件相位聚合: 任一文件具备即亮; definition 取最高档."""
+    """条目相位聚合; 判定见 ``parsing/file_info.py::summarize_file_phases``, definition 取最高档."""
 
     has_subtitle: bool = False
+    censored: bool = False
     uncensored: bool = False
     mosaics: list[Mosaic] = []
     definition: str | None = None
 
 
-class MetadataResponse(BaseModel):
+class MetadataListItem(BaseModel):
+    """列表与语义检索的条目: 不含 raw / field_sources, 详情才返回全量."""
+
     id: int
     number: str
+    content_type: ContentType
     title: str | None = None
     actors: list[str] = []
     studio: str | None = None
@@ -43,6 +48,7 @@ class MetadataResponse(BaseModel):
     trailer_url: str | None = None
     extrafanart: list[str] = []
     score: float | None = None
+    vr: bool = False
     poster_urls: list[str] = []
     thumb_urls: list[str] = []
     trailer_urls: list[str] = []
@@ -50,8 +56,6 @@ class MetadataResponse(BaseModel):
     scores: dict[str, float] = {}
     external_ids: dict = {}
     source_urls: dict = {}
-    field_sources: dict = {}
-    raw: dict = {}
     locked_fields: list[MetadataField] = []
     episode_count: int | None = None
 
@@ -67,6 +71,13 @@ class MetadataResponse(BaseModel):
     file_phase: FilePhaseSummary = Field(default_factory=FilePhaseSummary)
     created_at: datetime | None = None
     updated_at: datetime | None = None
+
+
+class MetadataResponse(MetadataListItem):
+    """详情与单条写接口的全量条目: 在列表项之上补 raw / field_sources."""
+
+    field_sources: dict = {}
+    raw: dict = {}
 
 
 class EpisodeResponse(BaseModel):
@@ -85,10 +96,19 @@ class EpisodeResponse(BaseModel):
 if TYPE_CHECKING:
     type PartialMetadata = Metadata
 
-# 外部可写字段: 排除只读列 (id/number/时间戳), 仅后端可写字段 (raw/field_sources 由刮削写入) 与锁列 (经 PUT locks 管理).
+# 外部可写字段: 排除只读列 (id/number/content_type/时间戳), 仅后端可写字段 (raw/field_sources 由刮削写入) 与锁列 (经 PUT locks 管理).
 PartialMetadata = create_partial_model(
     Metadata,
-    ignore_fields=("id", "number", "created_at", "updated_at", "raw", "field_sources", "locked_fields"),
+    ignore_fields=(
+        "id",
+        "number",
+        "content_type",
+        "created_at",
+        "updated_at",
+        "raw",
+        "field_sources",
+        "locked_fields",
+    ),
     json_schema_extras={
         "extrafanart_urls": anyof_extras(kv({"v-x-long": True})),
         "release": anyof_extras(
@@ -101,9 +121,21 @@ PartialMetadata = create_partial_model(
 )
 
 
+class SemanticHitInfo(BaseModel):
+    """语义检索的命中图片: 与列表项按 id 对应, 不扩展列表项模型本身."""
+
+    id: int
+    kind: EmbeddingKind
+    resource_url: str
+    """命中图片的资源定位串; 剧照由前端经资源代理渲染."""
+    similarity: float
+    """同一次查询内的排序分; 跨查询不可比."""
+
+
 class MetadataListResponse(BaseModel):
-    items: list[MetadataResponse]
+    items: list[MetadataListItem]
     total: int
+    semantic_hits: list[SemanticHitInfo] = Field(default_factory=list)
 
 
 class MetadataDetailResponse(BaseModel):
@@ -131,6 +163,17 @@ class ApplyEpisodesRequest(BaseModel):
     source: str = Field(min_length=1, description="raw 中的来源键, 如 mdcx.huangguoai")
 
 
+class MetadataMergeEntriesRequest(BaseModel):
+    target_id: int = Field(description="合并目标 Metadata ID; 其字段与已有站点快照保持不变")
+    source_ids: list[int] = Field(
+        min_length=1, max_length=1000, description="待合并的 Metadata ID 列表; 按顺序补入 raw 快照"
+    )
+    rescrape: bool = Field(
+        default=False,
+        description="合并后按当前优先级对目标番号入队 SCRAPE, 复用 raw 缓存重新聚合字段",
+    )
+
+
 class MetadataLocksRequest(BaseModel):
     """整体替换锁定字段集合."""
 
@@ -142,18 +185,19 @@ class CropPosterRequest(CropBoxRequest):
 
 
 class MetadataBatchIdsRequest(BaseModel):
-    ids: list[int] = Field(min_length=1, description="Metadata ID 列表")
+    ids: list[int] = Field(min_length=1, max_length=1000, description="Metadata ID 列表")
 
 
 class MetadataBatchDeleteResponse(BaseModel):
     deleted: int = Field(description="成功删除的数量")
     missing: int = Field(description="不存在的 id 数量")
+    skipped: int = Field(default=0, description="请求内重复的 id 数量; 已去重")
 
 
 class MetadataBatchScrapeRequest(BaseModel):
-    ids: list[int] = Field(min_length=1, description="Metadata ID 列表")
+    ids: list[int] = Field(min_length=1, max_length=1000, description="Metadata ID 列表")
     content_type: ContentType | None = Field(
-        default=None, description="内容类型; None = 服务端推断 (挂载文件路径 → 番号模式)"
+        default=None, description="内容类型; None = 用条目已落定的类型 (不重新推断)"
     )
     use_cache: set[CacheKind] = Field(
         default_factory=lambda: {CacheKind.metadata, CacheKind.trans},
@@ -164,10 +208,15 @@ class MetadataBatchScrapeRequest(BaseModel):
 class MetadataBatchScrapeResponse(BaseModel):
     submitted: int = Field(description="成功提交的任务数")
     missing: int = Field(description="不存在的 id 数量")
+    skipped: int = Field(default=0, description="请求内重复的 id 数量; 已去重")
     task_ids: list[int] = Field(description="提交的任务 id 列表")
 
 
 class MetadataUserTagsRequest(BaseModel):
-    ids: list[int] = Field(min_length=1, description="Metadata ID 列表")
-    user_tag_ids: list[int] = Field(min_length=1, description="用户标签 ID 列表")
+    ids: list[int] = Field(min_length=1, max_length=1000, description="Metadata ID 列表")
+    user_tag_ids: list[int] = Field(min_length=1, max_length=1000, description="用户标签 ID 列表")
     action: Literal["attach", "detach"] = Field(description="attach 为并入, detach 为移除; 两者均幂等")
+
+
+class MetadataUserTagsResponse(UserTagLinksResponse):
+    skipped: int = Field(default=0, description="请求内重复的条目 id 数量; 已去重")

@@ -6,6 +6,7 @@
 
 - **同番号刮削入队互斥**: queued / running 的 `SCRAPE` 按规范化番号复用已有任务; REFRESH 同番号只扇出一条; 成功后批量关联同番号兄弟文件 (分片 / 分集), 自动整理覆盖同库兄弟
 - **爬虫导入**: 补齐上游站点依赖的 `ResponseModel`, 修复合入后进程无法启动
+- **配置导入**: 补齐上游 `MediaServerConfig` 并挂入 HotSettings, 修复 `config` 包导入失败
 
 ## v1.0.20
 
